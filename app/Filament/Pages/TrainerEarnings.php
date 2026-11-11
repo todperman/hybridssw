@@ -202,11 +202,26 @@ class TrainerEarnings extends Page
 
                 $this->forget();
 
-                Notification::make()
+                $notice = Notification::make()
                     ->title($result['count'] ? 'จ่ายแล้ว '.$result['count'].' งาน ฿'.number_format($result['amount']) : 'ไม่มีรายการรอจ่ายในเดือนนี้')
-                    ->{$result['count'] ? 'success' : 'warning'}()
-                    ->send();
+                    ->{$result['count'] ? 'success' : 'warning'}();
+
+                if ($result['count']) {
+                    $notice->body('ใบสรุปจ่ายสำหรับบัญชี พร้อมเลขบัญชีรับเงิน')
+                        ->persistent()
+                        ->actions([
+                            Action::make('statement')->label('เปิดใบสรุป PDF')->icon('heroicon-o-document-text')->button()
+                                ->url($this->statementUrl($trainer, 'paid'), shouldOpenInNewTab: true),
+                        ]);
+                }
+
+                $notice->send();
             });
+    }
+
+    public function statementUrl(Trainer $trainer, string $status = 'paid'): string
+    {
+        return route('payouts.statement', ['trainer' => $trainer, 'month' => $this->monthStart->format('Y-m'), 'status' => $status]);
     }
 
     /** แอดมินกรอก/แก้บัญชีรับเงินแทนเทรนเนอร์ (ลงประวัติและแจ้งเทรนเนอร์ผ่าน Trainer::updateBankAccount) */

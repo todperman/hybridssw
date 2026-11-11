@@ -79,6 +79,12 @@
                     <div class="te-group__side">
                         <span class="te-pill is-paid">จ่ายแล้ว ฿{{ number_format($s['paid']) }}</span>
                         <span class="te-pill is-payable">รอจ่าย ฿{{ number_format($s['payable']) }}</span>
+                        @if ($t && $s['paid'] > 0)
+                            <a href="{{ $this->statementUrl($t, 'paid') }}" target="_blank" rel="noopener" class="te-doc">ใบสรุปจ่าย PDF</a>
+                        @endif
+                        @if ($t && $s['payable'] > 0)
+                            <a href="{{ $this->statementUrl($t, 'payable') }}" target="_blank" rel="noopener" class="te-doc te-doc--draft">ใบแจ้งยอดรอจ่าย PDF</a>
+                        @endif
                         @if ($s['payable'] > 0 && $t && $t->canReceivePayout())
                             {{ ($this->payAction)(['trainer' => $t->id]) }}
                         @elseif ($s['payable'] > 0 && $t)

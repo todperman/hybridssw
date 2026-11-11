@@ -177,6 +177,13 @@
                         </div>
                         <button type="button" wire:click="shiftMonth(1)" class="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-white/70" aria-label="เดือนถัดไป">@svg('lucide-chevron-right', 'h-5 w-5', ['stroke-width' => '2.2'])</button>
                     </div>
+                    @if ($s['paid'] > 0)
+                        <div class="border-b border-line bg-emerald-50/60 px-4 py-2 text-[13px] sm:px-5">
+                            <a href="{{ route('payouts.statement', ['trainer' => $trainer, 'month' => $monthStart->format('Y-m')]) }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+                                @svg('lucide-download', 'h-4 w-4', ['stroke-width' => '2']) ใบสรุปจ่ายส่วนแบ่ง (PDF) ฿{{ number_format($s['paid']) }}
+                            </a>
+                        </div>
+                    @endif
 
                     @if ($byDay->isEmpty())
                         <p class="px-5 py-10 text-center text-sm text-muted">เดือนนี้ยังไม่มีงานที่นับส่วนแบ่ง</p>

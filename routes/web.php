@@ -87,6 +87,9 @@ Route::view('profile', 'profile')->middleware(['auth'])->name('profile');
 Route::get('guide', \App\Http\Controllers\GuideController::class)->middleware(['auth'])->name('guide');
 Route::get('guide.pdf', \App\Http\Controllers\GuidePdfController::class)->middleware(['auth'])->name('guide.pdf');
 
+// ใบสรุปจ่ายส่วนแบ่ง (PDF) แอดมินเปิดจากหน้าส่วนแบ่ง เทรนเนอร์เปิดจากหน้ารายได้
+Route::get('payouts/{trainer}/{month}/statement.pdf', \App\Http\Controllers\PayoutStatementController::class)->middleware(['auth'])->name('payouts.statement');
+
 // Omise แจ้งผลชำระ ยกเว้น CSRF ไว้ใน bootstrap/app.php
 Route::post('webhooks/omise', \App\Http\Controllers\OmiseWebhookController::class)
     ->middleware('throttle:120,1')

@@ -938,3 +938,7 @@ html:not(.dark) .fi-wi-stats-overview-stat::before {
 .te-bank__new { color: #b45309; font-weight: 600; }
 .te-copy { border: 1px solid var(--ssw-line); border-radius: 999px; padding: 0 .5rem; font-size: .6875rem; color: var(--ssw-brand-deep); background: #fff; }
 .te-copy:hover { border-color: var(--ssw-brand-deep); }
+
+.te-doc { display: inline-flex; align-items: center; gap: .25rem; border: 1px solid var(--ssw-brand-deep); border-radius: 999px; padding: .125rem .625rem; font-size: .75rem; font-weight: 600; color: var(--ssw-brand-deep); text-decoration: none; background: #fff; }
+.te-doc:hover { background: rgba(43, 187, 215, .12); }
+.te-doc--draft { border-style: dashed; color: #92400e; border-color: #f59e0b; }
