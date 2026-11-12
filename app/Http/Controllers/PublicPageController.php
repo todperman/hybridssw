@@ -38,12 +38,8 @@ class PublicPageController extends Controller
 
     public function contact(): View
     {
-        $branch = SiteInfo::branch();
-
         return view('public.contact', [
             'contact' => SiteInfo::contact(),
-            'branch' => $branch,
-            'hours' => $this->openingHours($branch),
         ]);
     }
 

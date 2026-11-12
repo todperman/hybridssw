@@ -75,7 +75,7 @@ class SiteSettings extends Page
                         TextInput::make('business_name')->label('ชื่อร้าน/บริการ')->placeholder($c['business_name'])->maxLength(150),
                         TextInput::make('legal_name')->label('ชื่อผู้ประกอบการ/นิติบุคคล (ตามที่จดทะเบียนกับ Omise)')->placeholder('เช่น บริษัท … จำกัด')->maxLength(200),
                         TextInput::make('tax_id')->label('เลขประจำตัวผู้เสียภาษี (ถ้ามี)')->maxLength(20),
-                        TextInput::make('phone')->label('เบอร์โทร')->tel()->placeholder($c['phone'] ?? '')->maxLength(30),
+                        TextInput::make('phone')->label('เบอร์โทร')->placeholder($c['phone'] ?? '')->helperText('หลายเบอร์คั่นด้วย "หรือ" เช่น 1254 หรือ 056-008-800')->maxLength(80),
                         TextInput::make('email')->label('อีเมลติดต่อ')->email()->placeholder($c['email'] ?? '')->maxLength(150),
                         TextInput::make('line_id')->label('LINE ID (ถ้ามี)')->maxLength(60),
                         Textarea::make('address')->label('ที่อยู่')->rows(2)->placeholder($c['address'] ?? '')->columnSpanFull(),

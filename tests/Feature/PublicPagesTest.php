@@ -107,4 +107,28 @@ class PublicPagesTest extends TestCase
 
         $this->artisan('gym:doctor')->expectsOutputToContain('หน้าติดต่อ/นโยบายยังขาด');
     }
+
+    #[Test]
+    public function the_owner_contact_defaults_show_two_tap_to_call_numbers_and_a_multi_line_address(): void
+    {
+        config(['gym.site' => [
+            'address' => "33/64 ถนนดาวดึงส์\nตำบลปากน้ำโพ อำเภอเมืองนครสวรรค์\nนครสวรรค์ 60000",
+            'phone' => '1254 หรือ 056-008-800',
+            'email' => 'admin@srisawan.com',
+        ]]);
+        $this->makeGym(['address' => 'ที่อยู่สาขา', 'phone' => '0999999999']);
+
+        $this->assertSame([['label' => '1254', 'tel' => '1254'], ['label' => '056-008-800', 'tel' => '056008800']], SiteInfo::phones());
+        $this->assertSame([], array_values(array_diff(SiteInfo::missing(), ['ชื่อผู้ประกอบการ/นิติบุคคล'])));
+
+        $this->get('/contact')->assertOk()
+            ->assertSee('href="tel:1254"', false)
+            ->assertSee('href="tel:056008800"', false)
+            ->assertSee('33/64 ถนนดาวดึงส์<br />', false)
+            ->assertSee('admin@srisawan.com')
+            ->assertDontSee('ที่อยู่สาขา');
+
+        $this->get('/policies/refund')->assertOk()->assertSee('โทร 1254 หรือ 056-008-800');
+        $this->get('/policies/privacy')->assertOk()->assertSee('33/64 ถนนดาวดึงส์ ตำบลปากน้ำโพ อำเภอเมืองนครสวรรค์ นครสวรรค์ 60000');
+    }
 }

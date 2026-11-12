@@ -43,17 +43,55 @@ class SiteInfo
 
         $pick = fn (string $key, $fallback = null) => filled($raw[$key] ?? null) ? $raw[$key] : $fallback;
 
+        $site = (array) config('gym.site', []);
+        $fallbackEmail = filled($site['email'] ?? null) ? $site['email']
+            : (filter_var($email, FILTER_VALIDATE_EMAIL) && ! str_ends_with((string) $email, 'example.com') ? $email : null);
+
         return [
             'business_name' => $pick('business_name', config('app.name')),
             'legal_name' => $pick('legal_name'),
             'tax_id' => $pick('tax_id'),
-            'address' => $pick('address', $branch?->address),
-            'phone' => $pick('phone', $branch?->phone),
-            'email' => $pick('email', filter_var($email, FILTER_VALIDATE_EMAIL) && ! str_ends_with((string) $email, 'example.com') ? $email : null),
+            'address' => $pick('address', filled($site['address'] ?? null) ? $site['address'] : $branch?->address),
+            'phone' => $pick('phone', filled($site['phone'] ?? null) ? $site['phone'] : $branch?->phone),
+            'email' => $pick('email', $fallbackEmail),
             'line_id' => $pick('line_id'),
             'hours_note' => $pick('hours_note'),
             'map_url' => $pick('map_url'),
         ];
+    }
+
+    /**
+     * แยกช่องเบอร์โทรที่อาจมีหลายเบอร์ ("1254 หรือ 056-008-800") เป็นรายการไว้ทำลิงก์โทร
+     * เบอร์ที่พิมพ์เป็นตัวเลขล้วน 9–10 หลักจัดรูปแบบให้ ที่เหลือ (มีขีดแล้ว หรือสายด่วน) แสดงตามที่พิมพ์
+     *
+     * @return array<int, array{label: string, tel: string}>
+     */
+    public static function phones(?string $text = null): array
+    {
+        $text ??= self::contact()['phone'];
+
+        return collect(preg_split('/\s*(?:หรือ|,|\/|;|\n)\s*/u', (string) $text) ?: [])
+            ->map(fn ($part) => trim($part))
+            ->filter()
+            ->map(function (string $part) {
+                $digits = preg_replace('/\D+/', '', $part);
+
+                // พิมพ์มาเป็นตัวเลขล้วนค่อยจัดรูปแบบ ถ้ามีขีดมาแล้วแสดงตามที่เจ้าของพิมพ์ (056-008-800 ไม่ใช่ 05-600-8800)
+                $plain = $part === $digits && in_array(strlen($digits), [9, 10], true);
+
+                return ['label' => $plain ? \App\Rules\ThaiPhone::format($digits) : $part, 'tel' => $digits];
+            })
+            ->filter(fn ($p) => $p['tel'] !== '')
+            ->values()
+            ->all();
+    }
+
+    /** ที่อยู่บรรทัดเดียว (ใช้ในข้อความนโยบายและ meta) */
+    public static function addressLine(): ?string
+    {
+        $a = self::contact()['address'];
+
+        return $a ? trim(preg_replace('/\s*\n\s*/u', ' ', $a)) : null;
     }
 
     /** ช่องที่ผู้ตรวจของ Omise ต้องเห็นแต่ยังว่าง (ใช้ใน gym:doctor และหน้าตั้งค่า) */
@@ -123,8 +161,8 @@ class SiteInfo
         return [
             '{business_name}' => (string) $c['business_name'],
             '{legal_name}' => (string) ($c['legal_name'] ?: $c['business_name']),
-            '{address}' => (string) ($c['address'] ?: '-'),
-            '{phone}' => (string) (\App\Rules\ThaiPhone::format($c['phone']) ?: '-'),
+            '{address}' => (string) (self::addressLine() ?: '-'),
+            '{phone}' => implode(' หรือ ', array_column(self::phones($c['phone']), 'label')) ?: '-',
             '{email}' => (string) ($c['email'] ?: '-'),
             '{site_url}' => rtrim((string) config('app.url'), '/'),
             '{hold_minutes}' => (string) (int) config('gym.reservation.hold_minutes', 30),

@@ -8,8 +8,12 @@
             <p class="mt-3 font-display text-[15px] font-bold text-ink">{{ $c['business_name'] }}</p>
             @if ($c['legal_name'])<p class="text-[13px] text-muted">ดำเนินการโดย {{ $c['legal_name'] }}{{ $c['tax_id'] ? ' · เลขประจำตัวผู้เสียภาษี '.$c['tax_id'] : '' }}</p>@endif
             <ul class="mt-3 space-y-1.5 text-[13.5px] text-muted">
-                @if ($c['address'])<li class="flex gap-2">@svg('lucide-map-pin', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep') <span>{{ $c['address'] }}</span></li>@endif
-                @if ($c['phone'])<li class="flex gap-2">@svg('lucide-phone', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep') <a href="tel:{{ preg_replace('/\D+/', '', $c['phone']) }}" class="hover:text-brand-deep">{{ \App\Rules\ThaiPhone::format($c['phone']) }}</a></li>@endif
+                @if ($c['address'])<li class="flex gap-2">@svg('lucide-map-pin', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep') <span>{!! nl2br(e($c['address'])) !!}</span></li>@endif
+                @if ($phones = \App\Support\SiteInfo::phones())
+                    <li class="flex gap-2">@svg('lucide-phone', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep')
+                        <span>@foreach ($phones as $i => $p)@if ($i) <span class="text-muted/70">หรือ</span> @endif<a href="tel:{{ $p['tel'] }}" class="hover:text-brand-deep">{{ $p['label'] }}</a>@endforeach</span>
+                    </li>
+                @endif
                 @if ($c['email'])<li class="flex gap-2">@svg('lucide-mail', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep') <a href="mailto:{{ $c['email'] }}" class="hover:text-brand-deep">{{ $c['email'] }}</a></li>@endif
                 @if ($c['line_id'])<li class="flex gap-2">@svg('lucide-message-circle', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep') <span>LINE {{ $c['line_id'] }}</span></li>@endif
             </ul>
