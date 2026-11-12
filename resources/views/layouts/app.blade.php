@@ -21,6 +21,10 @@
                  ทำให้ปุ่มท้ายโมดัลบนมือถือถูกแถบล่างบัง --}}
             <main class="relative pb-[76px] sm:pb-0">
                 {{ $slot }}
+
+                <footer class="mx-auto max-w-7xl px-4 pb-8 pt-4 sm:px-6 lg:px-8">
+                    <x-site.policy-links class="justify-center text-muted" />
+                </footer>
             </main>
 
             {{-- เตือนก่อนถึงเวลาที่จองไว้ อยู่ในเลย์เอาต์จึงติดตามผู้ใช้ไปทุกหน้า --}}

@@ -327,6 +327,9 @@
                         </button>
                     </p>
                 </div>
+                <p class="order-last w-full text-[11.5px] leading-snug text-muted sm:order-none sm:w-auto sm:max-w-[16rem]">
+                    ราคาเป็นบาท (THB) · การจองถือว่ายอมรับ<a href="{{ route('public.policy', 'terms') }}" target="_blank" class="text-brand-deep underline">ข้อกำหนด</a>และ<a href="{{ route('public.policy', 'refund') }}" target="_blank" class="text-brand-deep underline">นโยบายยกเลิกและคืนเงิน</a>
+                </p>
                 @php($ready = $priced && $start && $payerId && count($memberIds) > 0 && (! $trainee || $trainerId || $noTrainer))
                 <button type="button" wire:click="submit" wire:loading.attr="disabled" wire:target="submit"
                         @disabled(! $ready)

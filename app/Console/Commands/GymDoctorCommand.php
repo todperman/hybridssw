@@ -115,6 +115,19 @@ class GymDoctorCommand extends Command
         }
 
         $this->checkMail();
+        $this->checkSite();
+    }
+
+    /** หน้าสาธารณะที่ผู้ตรวจร้านค้า (Omise) ต้องเห็น: ข้อมูลติดต่อครบไหม */
+    protected function checkSite(): void
+    {
+        $missing = \App\Support\SiteInfo::missing();
+
+        if ($missing) {
+            $this->caution('หน้าติดต่อ/นโยบายยังขาด: '.implode(', ', $missing), 'หลังบ้าน → ตั้งค่าระบบ → ข้อมูลเว็บไซต์และนโยบาย');
+        } else {
+            $this->ok('ข้อมูลผู้ให้บริการครบ · หน้าสาธารณะ '.route('public.services'));
+        }
     }
 
     /** อีเมลแจ้งเตือน: ส่งจริงหรือแค่ลง log ผู้ส่งเป็นใคร และสำเนาถึงผู้ดูแลตั้งไว้ไหม */

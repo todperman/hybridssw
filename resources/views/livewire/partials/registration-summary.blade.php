@@ -59,3 +59,7 @@
         </div>
     </dl>
 </div>
+
+<p class="fade-up d-4 text-[12.5px] leading-relaxed text-muted">
+    กดยืนยันสมัครถือว่ายอมรับ<a href="{{ route('public.policy', 'terms') }}" target="_blank" class="font-medium text-brand-deep underline">ข้อกำหนดการใช้บริการ</a>และ<a href="{{ route('public.policy', 'privacy') }}" target="_blank" class="font-medium text-brand-deep underline">นโยบายความเป็นส่วนตัว</a>
+</p>

@@ -1137,3 +1137,15 @@
     opacity: .055;
     mix-blend-mode: overlay;
 }
+
+/* ---------- ข้อความนโยบาย (หน้าสาธารณะ) ไม่มีปลั๊กอิน typography จึงเขียนเอง ---------- */
+.policy-prose { color: #1c2f3a; font-size: 15px; line-height: 1.8; }
+.policy-prose > p:first-child { color: #5b676c; font-size: 13px; margin-bottom: 1rem; }
+.policy-prose h2 { margin-top: 1.75rem; margin-bottom: .5rem; font-family: "Plus Jakarta Sans", "IBM Plex Sans Thai", sans-serif; font-size: 18px; font-weight: 800; color: #00516f; }
+.policy-prose p { margin: .5rem 0; }
+.policy-prose ul, .policy-prose ol { margin: .5rem 0; padding-inline-start: 1.25rem; }
+.policy-prose ul { list-style: disc; }
+.policy-prose ol { list-style: decimal; }
+.policy-prose li { margin: .3rem 0; }
+.policy-prose strong { color: #00334a; }
+.policy-prose a { color: #007595; text-decoration: underline; }

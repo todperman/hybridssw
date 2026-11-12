@@ -242,6 +242,11 @@
                     @else
                         <p class="rounded-xl bg-mist/60 px-4 py-3 text-sm text-muted">รอ {{ $r->payer->user->displayName() }} ชำระเงิน หน้านี้จะอัปเดตเองเมื่อชำระสำเร็จ</p>
                     @endif
+
+                    <p class="border-t border-line pt-3 text-[12px] leading-relaxed text-muted">
+                        ราคาเป็นสกุลเงินบาท (THB) · ประมวลผลการชำระเงินโดยผู้ให้บริการรับชำระเงิน ข้อมูลบัตรไม่ผ่านเซิร์ฟเวอร์ของเรา ·
+                        การชำระเงินถือว่ายอมรับ<a href="{{ route('public.policy', 'terms') }}" target="_blank" class="text-brand-deep underline">ข้อกำหนดการใช้บริการ</a>และ<a href="{{ route('public.policy', 'refund') }}" target="_blank" class="text-brand-deep underline">นโยบายการยกเลิกและคืนเงิน</a>
+                    </p>
                 </div>
             </section>
         @endif

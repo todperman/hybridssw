@@ -12,12 +12,17 @@ use App\Livewire\Trainer\TeamRoster;
 use App\Livewire\TrainerRegistration;
 use Illuminate\Support\Facades\Route;
 
-// หน้าแรกพาไปหน้าเข้าสู่ระบบเลย คนที่ล็อกอินอยู่แล้วไปหน้าของบทบาทตัวเอง
-// หน้า landing เดิมยังอยู่ที่ resources/views/welcome.blade.php เปิดกลับได้ด้วย Route::view
+// หน้าแรก: คนที่ยังไม่ล็อกอินเห็นหน้า "บริการและราคา" (ผู้ตรวจของผู้ให้บริการรับชำระเงินต้องเห็นบริการ ราคา ติดต่อ และนโยบาย
+// โดยไม่ต้องมีบัญชี) คนที่ล็อกอินอยู่แล้วไปหน้าของบทบาทตัวเอง
 Route::get('/', fn () => auth()->check()
     ? redirect()->route('dashboard')
-    : redirect()->route('login')
+    : redirect()->route('public.services')
 )->name('home');
+
+// หน้าสาธารณะ: บริการและราคา ติดต่อ นโยบาย (ข้อกำหนดของผู้ให้บริการรับชำระเงิน) เปิดได้โดยไม่ต้องล็อกอิน
+Route::get('services', [\App\Http\Controllers\PublicPageController::class, 'services'])->name('public.services');
+Route::get('contact', [\App\Http\Controllers\PublicPageController::class, 'contact'])->name('public.contact');
+Route::get('policies/{key}', [\App\Http\Controllers\PublicPageController::class, 'policy'])->whereIn('key', ['refund', 'privacy', 'terms'])->name('public.policy');
 
 // คนทั่วไปสมัครสมาชิกเอง แล้วจองยิมเอง (ปิดได้ด้วย GYM_REGISTRATION_PUBLIC=false)
 Route::get('register', MemberRegistration::class)

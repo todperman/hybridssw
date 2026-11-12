@@ -188,6 +188,9 @@
                 <div class="relative flex flex-1 items-start justify-center px-6 pb-14 pt-7 sm:px-10 lg:items-center lg:pt-2">
                     <div class="w-full {{ $wide ? 'max-w-2xl' : 'max-w-md' }}">
                         {{ $slot }}
+
+                        {{-- ข้อมูลผู้ให้บริการและนโยบาย ต้องเข้าถึงได้โดยไม่ต้องล็อกอิน --}}
+                        <x-site.policy-links class="mt-10 justify-center border-t border-line pt-5 text-muted" />
                     </div>
                 </div>
             </main>

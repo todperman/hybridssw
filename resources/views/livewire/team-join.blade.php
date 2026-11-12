@@ -133,7 +133,7 @@
 
         <label class="fade-up d-5 flex cursor-pointer items-start gap-3 text-[13.5px] leading-relaxed text-muted">
             <input type="checkbox" wire:model="accept" class="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-brand-deep focus:ring-brand-deep/30">
-            <span>ข้าพเจ้ายืนยันว่าข้อมูลข้างต้นเป็นความจริง และรับทราบความเสี่ยงจากการออกกำลังกาย</span>
+            <span>ข้าพเจ้ายืนยันว่าข้อมูลข้างต้นเป็นความจริง รับทราบความเสี่ยงจากการออกกำลังกาย และยอมรับ<a href="{{ route('public.policy', 'terms') }}" target="_blank" class="font-medium text-brand-deep underline">ข้อกำหนดการใช้บริการ</a>และ<a href="{{ route('public.policy', 'privacy') }}" target="_blank" class="font-medium text-brand-deep underline">นโยบายความเป็นส่วนตัว</a></span>
         </label>
         @error('accept') <p class="field-error">{{ $message }}</p> @enderror
 

@@ -73,6 +73,7 @@ class AuditLog extends Model
             'earning.unpaid' => 'ยกเลิกการจ่ายส่วนแบ่ง',
             'trainer.bank_changed' => 'เปลี่ยนบัญชีรับเงินของเทรนเนอร์',
             'payout.settings_changed' => 'แก้ตั้งค่าส่วนแบ่งเทรนเนอร์',
+            'site.settings_changed' => 'แก้ข้อมูลเว็บไซต์และนโยบาย',
             'earning.paid_but_cancelled' => 'จ่ายส่วนแบ่งไปแล้วแต่การจองถูกยกเลิก',
             'earning.paid_but_reassigned' => 'เปลี่ยน Trainer หลังจ่ายส่วนแบ่ง',
             'member.approved' => 'อนุมัติสมาชิก',

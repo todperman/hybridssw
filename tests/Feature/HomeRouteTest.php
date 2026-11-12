@@ -12,9 +12,9 @@ class HomeRouteTest extends TestCase
     use BuildsGym, RefreshDatabase;
 
     #[Test]
-    public function guests_land_on_the_login_page(): void
+    public function guests_land_on_the_public_services_page(): void
     {
-        $this->get('/')->assertRedirect(route('login'));
+        $this->get('/')->assertRedirect(route('public.services'));
     }
 
     #[Test]
