@@ -305,7 +305,7 @@
                     <dd class="text-right text-ink">{{ $r->createdBy?->displayName() }} · {{ $r->created_at->locale('th')->isoFormat('D MMM HH:mm') }}</dd>
                 </div>
                 <div class="px-5 py-3">
-                    <dt class="text-muted">ผู้เข้าร่วม {{ $r->participants->count() }} คน</dt>
+                    <dt class="text-muted">ผู้เข้าร่วม {{ $r->peopleLabel() }}</dt>
                     <dd class="mt-2 flex flex-wrap gap-2">
                         @foreach ($r->participants as $m)
                             <span class="inline-flex items-center gap-2 rounded-full bg-mist py-1 pl-1 pr-3 text-ink" wire:key="pp-{{ $m->id }}">
@@ -313,6 +313,12 @@
                                 {{ $m->user->displayName() }}
                             </span>
                         @endforeach
+                        @if ($r->guest_count > 0)
+                            <span class="inline-flex items-center gap-2 rounded-full border border-dashed border-line py-1 pl-1 pr-3 text-muted">
+                                <span class="grid h-7 w-7 place-items-center rounded-full bg-white">@svg('lucide-user-round', 'h-4 w-4')</span>
+                                ผู้ติดตาม {{ $r->guest_count }} คน
+                            </span>
+                        @endif
                     </dd>
                 </div>
             </dl>

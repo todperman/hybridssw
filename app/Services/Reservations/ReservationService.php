@@ -57,11 +57,18 @@ class ReservationService
         User $actor,
         string $via,
         ?string $couponCode = null,
+        int $guests = 0,
     ): Reservation {
         $start = CarbonImmutable::parse($start)->second(0);
 
         $this->assertTiming($branch, $start, $hours);
         $members = $this->participants($branch, $memberIds);
+        $max = max(1, (int) $branch->max_trainees);
+
+        // ผู้ติดตามไม่มีบัญชี นับรวมกับสมาชิกต้องไม่เกินจำนวนคนสูงสุดของสาขา
+        if ($guests < 0 || $members->count() + $guests > $max) {
+            throw ReservationException::groupSize($max);
+        }
 
         if (! $members->contains('id', $payerMemberId)) {
             throw ReservationException::payerNotInGroup();
@@ -76,7 +83,7 @@ class ReservationService
             throw ReservationException::notAllowed();
         }
 
-        if ($trainer === null && ! $this->mayGoWithoutTrainer($members)) {
+        if ($trainer === null && ! $this->mayGoWithoutTrainer($members, $guests)) {
             throw ReservationException::trainerRequired();
         }
 
@@ -88,7 +95,8 @@ class ReservationService
 
         // ราคาตามจำนวนคนและว่ามี Trainer หรือไม่ หักส่วนของคนที่มีสิทธิ์ฟรี
         // เก็บรายละเอียดไว้กับการจอง แก้ตารางราคาหรือสิทธิ์ทีหลังไม่กระทบ
-        $quote = $branch->priceTable()->quote($members->count(), $trainer !== null, $hours, $this->freeHoursFor($members, $start, $hours));
+        // ราคาคิดจากจำนวนคนทั้งหมด สิทธิ์ฟรีมีเฉพาะสมาชิก ผู้ติดตามจ่ายส่วนของตัวเองตามปกติ
+        $quote = $branch->priceTable()->quote($members->count() + $guests, $trainer !== null, $hours, $this->freeHoursFor($members, $start, $hours));
 
         // คูปองหักจากยอดที่เหลือจริง ตรวจเงื่อนไขทุกข้อตอนนี้ (ไม่ใช่แค่ตอนกรอกในหน้าเว็บ)
         $coupon = null;
@@ -108,7 +116,7 @@ class ReservationService
         $waived = $quote->isFree();
 
         try {
-            $reservation = DB::transaction(function () use ($branch, $start, $hours, $members, $payerMemberId, $trainer, $actor, $via, $holdUntil, $quote, $waived, $coupon) {
+            $reservation = DB::transaction(function () use ($branch, $start, $hours, $members, $payerMemberId, $trainer, $actor, $via, $holdUntil, $quote, $waived, $coupon, $guests) {
                 $this->releaseStaleHolds($branch, $start, $hours, $trainer, $members);
 
                 $reservation = Reservation::create([
@@ -120,6 +128,7 @@ class ReservationService
                     'starts_at' => $start,
                     'ends_at' => $start->addHours($hours),
                     'hours' => $hours,
+                    'guest_count' => $guests,
                     'status' => $waived ? ReservationStatus::Confirmed : ReservationStatus::PendingPayment,
                     'hold_expires_at' => $waived ? null : $holdUntil,
                     'confirmed_at' => $waived ? now() : null,
@@ -657,11 +666,12 @@ class ReservationService
         return $free;
     }
 
-    public function mayGoWithoutTrainer(Collection $members): bool
+    /** ผู้ติดตามไม่มีบัญชีจึงไม่มีสิทธิ์เข้าใช้เอง กติกา "ทุกคนต้องมีสิทธิ์" จึงไม่ผ่านเมื่อมีผู้ติดตาม */
+    public function mayGoWithoutTrainer(Collection $members, int $guests = 0): bool
     {
         return config('gym.reservation.no_trainer_rule', 'all') === 'any'
             ? $members->contains(fn (Member $m) => $m->can_book_without_trainer)
-            : $members->every(fn (Member $m) => $m->can_book_without_trainer);
+            : $guests === 0 && $members->every(fn (Member $m) => $m->can_book_without_trainer);
     }
 
     protected function assertResourcesFree(Branch $branch, CarbonImmutable $start, int $hours, ?Trainer $trainer, Collection $members, ?int $ignore = null): void
@@ -736,6 +746,7 @@ class ReservationService
             'when' => $reservation->dateLabel().' '.$reservation->timeLabel(),
             'trainer_id' => $reservation->trainer_id,
             'trainer' => $reservation->trainer?->user?->name,
+            'guests' => (int) $reservation->guest_count,
             'status' => $reservation->status->value,
         ];
     }

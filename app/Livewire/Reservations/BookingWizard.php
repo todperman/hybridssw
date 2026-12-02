@@ -41,6 +41,9 @@ class BookingWizard extends Component
 
     /** @var array<int, int> */
     public array $memberIds = [];
+
+    /** จำนวนคนทั้งหมดที่มา คนที่ไม่ได้เพิ่มเป็นสมาชิกนับเป็นผู้ติดตาม (ไม่ต้องมีบัญชี) */
+    public int $people = 1;
     public string $lookup = '';
     public ?string $lookupError = null;
 
@@ -165,7 +168,20 @@ class BookingWizard extends Component
     public function mayGoWithoutTrainer(): bool
     {
         return $this->participants->isNotEmpty()
-            && app(ReservationService::class)->mayGoWithoutTrainer($this->participants);
+            && app(ReservationService::class)->mayGoWithoutTrainer($this->participants, $this->guests());
+    }
+
+    /** ผู้ติดตาม = คนที่มาทั้งหมด − สมาชิกที่เพิ่มไว้ */
+    public function guests(): int
+    {
+        return max(0, $this->people - count($this->memberIds));
+    }
+
+    /** เลือกจำนวนคนที่มา ไม่น้อยกว่าสมาชิกที่เพิ่มไว้ และไม่เกินจำนวนสูงสุดของสาขา */
+    public function setPeople(int $people): void
+    {
+        $this->people = max(max(1, count($this->memberIds)), min($people, max(1, (int) $this->branch->max_trainees)));
+        $this->afterGroupChanged();
     }
 
     /** ลูกทีมของ Trainer ที่ยังไม่อยู่ในกลุ่ม แตะเพิ่มได้เลยไม่ต้องพิมพ์รหัส */
@@ -201,7 +217,7 @@ class BookingWizard extends Component
         $withTrainer = $this->isTrainee() ? ! $this->noTrainer : true;
         $month = $this->startAt ?? CarbonImmutable::parse($this->date);
         $free = app(ReservationService::class)->freeHoursFor($this->participants, $month, $this->hours);
-        $quote = $this->branch->priceTable()->quote(max(1, count($this->memberIds)), $withTrainer, $this->hours, $free);
+        $quote = $this->branch->priceTable()->quote(max(1, $this->people, count($this->memberIds)), $withTrainer, $this->hours, $free);
 
         if ($this->couponApplied) {
             $payer = $this->participants->firstWhere('id', $this->payerId) ?? $this->participants->first();
@@ -343,6 +359,9 @@ class BookingWizard extends Component
 
         $this->memberIds = array_values(array_diff($this->memberIds, [$memberId]));
 
+        // เอาคนออก = มาน้อยลงหนึ่งคน (จำนวนผู้ติดตามคงเดิม)
+        $this->people = max(1, count($this->memberIds), $this->people - 1);
+
         if ($this->payerId === $memberId) {
             $this->payerId = $this->memberIds[0] ?? null;
         }
@@ -415,6 +434,7 @@ class BookingWizard extends Component
                 auth()->user(),
                 $this->isTrainee() ? Reservation::VIA_TRAINEE : Reservation::VIA_TRAINER,
                 $this->couponApplied,
+                $this->guests(),
             );
         } catch (ReservationException $e) {
             $this->error = $e->getMessage();
@@ -431,6 +451,9 @@ class BookingWizard extends Component
         if (! in_array($member->id, $this->memberIds, true)) {
             $this->memberIds[] = $member->id;
         }
+
+        // เพิ่มสมาชิกเกินจำนวนที่เลือกไว้ = มาเพิ่มอีกคน ถ้ายังมีผู้ติดตามอยู่ สมาชิกคนนี้แทนที่ผู้ติดตามหนึ่งคน
+        $this->people = max($this->people, count($this->memberIds));
 
         $this->payerId ??= $member->id;
         $this->afterGroupChanged();

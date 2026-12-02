@@ -42,7 +42,7 @@ class ReservationsTable
 
                 TextColumn::make('payer.user.name')
                     ->label('ผู้ชำระเงิน')
-                    ->description(fn (Reservation $record) => implode(' · ', array_filter([$record->participants_count.' คน', \App\Rules\ThaiPhone::format($record->payer?->user?->phone)])))
+                    ->description(fn (Reservation $record) => implode(' · ', array_filter([$record->peopleLabel(), \App\Rules\ThaiPhone::format($record->payer?->user?->phone)])))
                     ->searchable(),
 
                 TextColumn::make('amount')

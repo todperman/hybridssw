@@ -63,9 +63,9 @@
                                     <p class="font-display text-[15px] font-bold text-ink">{{ $r->timeLabel() }} <span class="font-sans text-xs font-normal text-muted">· {{ $r->hours }} ชม.</span></p>
                                     <p class="mt-0.5 truncate text-[13px] text-muted">
                                         @if ($trainer)
-                                            {{ $r->participants->map(fn ($m) => $m->user->displayName())->join(', ') }}
+                                            {{ $r->participants->map(fn ($m) => $m->user->displayName())->join(', ') }}{{ $r->guest_count ? ' +ผู้ติดตาม '.$r->guest_count : '' }}
                                         @else
-                                            {{ $r->trainer?->user?->displayName() ?? 'ไม่มี Trainer' }} · {{ $r->participants->count() }} คน
+                                            {{ $r->trainer?->user?->displayName() ?? 'ไม่มี Trainer' }} · {{ $r->peopleLabel() }}
                                         @endif
                                     </p>
                                 </div>

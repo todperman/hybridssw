@@ -113,7 +113,7 @@
                                 <a href="{{ $this->recordUrl($r) }}" class="rc-block {{ $statusClass($r) }}">
                                     <span class="rc-block__main">
                                         <strong>{{ $r->payer?->user?->name ?? '-' }}</strong>
-                                        <span>{{ $r->timeLabel() }} · {{ $r->hours }} ชม. · {{ $r->participants_count }} คน{{ $r->trainer ? ' · Trainer '.$r->trainer->user?->name : ' · ไม่มี Trainer' }}</span>
+                                        <span>{{ $r->timeLabel() }} · {{ $r->hours }} ชม. · {{ $r->peopleLabel() }}{{ $r->trainer ? ' · Trainer '.$r->trainer->user?->name : ' · ไม่มี Trainer' }}</span>
                                     </span>
                                     <span class="rc-block__side">
                                         <span class="rc-status {{ $statusClass($r) }}">{{ $r->status->label() }}</span>

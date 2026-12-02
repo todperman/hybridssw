@@ -82,7 +82,7 @@
                 <td>{{ $e->earned_at->locale('th')->isoFormat('ddd D MMM YY') }}</td>
                 <td class="center">{{ $r?->timeLabel() }}</td>
                 <td class="center" style="white-space: nowrap; font-size: 11.5pt;">{{ $r?->reference }}</td>
-                <td>{{ $r?->payer?->user?->name ?? '-' }}@if ($r && $r->participants->count() > 1)<span class="muted small"> · {{ $r->participants->map(fn ($m) => $m->user?->nickname ?: $m->user?->first_name)->implode(', ') }}</span>@endif</td>
+                <td>{{ $r?->payer?->user?->name ?? '-' }}@if ($r && $r->participants->count() > 1)<span class="muted small"> · {{ $r->participants->map(fn ($m) => $m->user?->nickname ?: $m->user?->first_name)->implode(', ') }}</span>@endif@if ($r?->guest_count)<span class="muted small"> +ผู้ติดตาม {{ $r->guest_count }}</span>@endif</td>
                 <td class="center">{{ $e->people }}</td>
                 <td class="center">{{ $e->hours }}</td>
                 <td class="right">{{ number_format((float) $e->per_hour, 2) }}</td>

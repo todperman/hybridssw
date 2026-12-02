@@ -51,7 +51,7 @@ class TrainerEarningService
             return null;
         }
 
-        $people = $reservation->participants()->count();
+        $people = $reservation->participants()->count() + (int) $reservation->guest_count;
         $split = $reservation->branch->payoutTable()->split($people);
         $hours = (int) $reservation->hours;
         $perHour = $split['trainer'];

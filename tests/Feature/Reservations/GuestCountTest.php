@@ -1,0 +1,132 @@
+<?php
+
+namespace Tests\Feature\Reservations;
+
+use App\Enums\TrainerType;
+use App\Exceptions\ReservationException;
+use App\Livewire\Reservations\BookingWizard;
+use App\Models\MemberType;
+use App\Models\Reservation;
+use App\Models\TrainerEarning;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\BuildsReservations;
+use Tests\TestCase;
+
+/** จองคนเดียวแต่ระบุว่ามากี่คน: ผู้ติดตามที่ไม่มีบัญชีนับรวมในราคาและส่วนแบ่ง */
+class GuestCountTest extends TestCase
+{
+    use BuildsReservations, RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(CarbonImmutable::parse('2026-12-02 09:00'));
+        Notification::fake();
+    }
+
+    protected function gym(): \App\Models\Branch
+    {
+        return $this->makeGym(['pricing' => config('gym.pricing'), 'payout' => null, 'max_trainees' => 6]);
+    }
+
+    #[Test]
+    public function one_member_books_for_three_and_pays_the_three_person_price(): void
+    {
+        $gym = $this->gym();
+        $booker = $this->makeMember($gym);
+        $trainer = $this->makeAvailableTrainer($gym, ['type' => TrainerType::External, 'bank_code' => 'KBANK', 'bank_account_number' => '1234567890', 'bank_account_name' => 'ครู']);
+
+        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 2, [$booker->id], $booker->id, $trainer, $booker->user, Reservation::VIA_TRAINEE, null, guests: 2);
+
+        $this->assertSame(2, $r->guest_count);
+        $this->assertSame(3, $r->peopleCount());
+        $this->assertSame('3900.00', (string) $r->amount, '3 คนมี Trainer ฿1,950 × 2 ชม.');
+        $this->assertSame('3 คน (ผู้ติดตาม 2)', $r->peopleLabel());
+
+        $this->confirmManually($r);
+        $e = TrainerEarning::where('reservation_id', $r->id)->sole();
+        $this->assertSame(3, $e->people);
+        $this->assertSame('2400.00', $e->amount, 'ส่วนแบ่งคิดจาก 3 คน');
+    }
+
+    #[Test]
+    public function free_benefit_applies_only_to_members_and_guests_pay_their_share(): void
+    {
+        $gym = $this->gym();
+        $admin = $this->makeAdmin($gym);
+        $staff = $this->makeMember($gym);
+        $staff->setMemberType(MemberType::where('code', 'hospital_staff')->firstOrFail(), null, $admin, 'ทดสอบ');
+
+        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$staff->id], $staff->id, $this->makeAvailableTrainer($gym), $staff->user, Reservation::VIA_TRAINEE, null, guests: 1);
+
+        $this->assertSame('775.00', (string) $r->amount, '2 คน ฿1,550 หักส่วนของบุคลากร ฿775 ผู้ติดตามจ่ายส่วนของตัวเอง');
+    }
+
+    #[Test]
+    public function the_total_head_count_is_capped_and_guests_need_a_trainer_under_the_all_rule(): void
+    {
+        $gym = $this->gym();
+        $admin = $this->makeAdmin($gym);
+        $booker = $this->makeMember($gym);
+
+        try {
+            $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$booker->id], $booker->id, $this->makeAvailableTrainer($gym), $booker->user, Reservation::VIA_TRAINEE, null, guests: 6);
+            $this->fail('7 คนต้องเกินเพดาน 6');
+        } catch (ReservationException $e) {
+            $this->assertSame('group_size', $e->reason);
+        }
+
+        $booker->setNoTrainerPrivilege(true, $admin, 'ทดสอบ');
+        config(['gym.reservation.no_trainer_rule' => 'all']);
+
+        try {
+            $this->reservations()->create($gym, $this->tomorrowAt(10), 1, [$booker->id], $booker->id, null, $booker->user, Reservation::VIA_TRAINEE, null, guests: 1);
+            $this->fail('ผู้ติดตามไม่มีสิทธิ์เข้าใช้เอง');
+        } catch (ReservationException $e) {
+            $this->assertSame('trainer_required', $e->reason);
+        }
+
+        $solo = $this->reservations()->create($gym, $this->tomorrowAt(10), 1, [$booker->id], $booker->id, null, $booker->user, Reservation::VIA_TRAINEE);
+        $this->assertSame(0, $solo->guest_count);
+    }
+
+    #[Test]
+    public function the_booking_page_lets_a_member_pick_how_many_people_are_coming(): void
+    {
+        $gym = $this->gym();
+        $booker = $this->makeMember($gym);
+        $trainer = $this->makeAvailableTrainer($gym);
+
+        $page = Livewire::actingAs($booker->user)->test(BookingWizard::class)
+            ->call('selectDay', $this->tomorrowAt()->toDateString())
+            ->call('pickStart', '18:00')
+            ->call('chooseTrainer', $trainer->id)
+            ->call('setPeople', 3)
+            ->assertSet('people', 3)
+            ->assertSee('ผู้ติดตาม 2 คน');
+
+        $this->assertSame(3, $page->instance()->quote->people);
+        $this->assertSame(1950.0, $page->instance()->quote->amount);
+
+        // เพิ่มเพื่อนที่เป็นสมาชิก = แทนที่ผู้ติดตามหนึ่งคน จำนวนรวมยังเป็น 3
+        $friend = $this->makeMember($gym);
+        $friend->user->update(['phone' => '0811112222']);
+        $page->set('lookup', '0811112222')->call('addMember')->assertSet('people', 3)->assertSee('ผู้ติดตาม 1 คน');
+
+        // ลดต่ำกว่าจำนวนสมาชิกไม่ได้ เกินเพดานไม่ได้
+        $page->call('setPeople', 1)->assertSet('people', 2)->call('setPeople', 99)->assertSet('people', 6)->call('setPeople', 3);
+
+        $page->call('submit')->assertHasNoErrors();
+
+        $r = Reservation::latest('id')->firstOrFail();
+        $this->assertSame(1, $r->guest_count);
+        $this->assertSame(2, $r->participants()->count());
+        $this->assertSame(3, $r->peopleCount());
+
+        $this->actingAs($booker->user)->get('/reservations/'.$r->reference)->assertOk()->assertSee('ผู้ติดตาม 1 คน')->assertSee('3 คน (ผู้ติดตาม 1)');
+    }
+}

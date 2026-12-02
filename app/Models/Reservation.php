@@ -26,7 +26,7 @@ class Reservation extends Model
 
     protected $fillable = [
         'reference', 'branch_id', 'trainer_id', 'payer_member_id', 'created_by_user_id', 'created_via',
-        'starts_at', 'ends_at', 'hours', 'status', 'hold_expires_at',
+        'starts_at', 'ends_at', 'hours', 'guest_count', 'status', 'hold_expires_at',
         'hourly_rate', 'amount', 'pricing', 'coupon_id', 'discount_amount', 'currency',
         'confirmed_at', 'expired_at', 'cancelled_at', 'cancelled_by_user_id', 'cancellation_reason',
         'refund_status', 'notes',
@@ -42,6 +42,7 @@ class Reservation extends Model
             'expired_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'hours' => 'integer',
+            'guest_count' => 'integer',
             'hourly_rate' => 'decimal:2',
             'amount' => 'decimal:2',
             'discount_amount' => 'decimal:2',
@@ -81,6 +82,21 @@ class Reservation extends Model
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+    /** จำนวนคนทั้งหมดที่มา = สมาชิกในการจอง + ผู้ติดตามที่ไม่มีบัญชี (ใช้คิดราคาและส่วนแบ่ง) */
+    public function peopleCount(): int
+    {
+        $members = $this->participants_count
+            ?? ($this->relationLoaded('participants') ? $this->participants->count() : $this->participants()->count());
+
+        return (int) $members + (int) $this->guest_count;
+    }
+
+    /** "3 คน" หรือ "3 คน (ผู้ติดตาม 2)" */
+    public function peopleLabel(): string
+    {
+        return $this->peopleCount().' คน'.($this->guest_count > 0 ? ' (ผู้ติดตาม '.$this->guest_count.')' : '');
     }
 
     public function earning(): \Illuminate\Database\Eloquent\Relations\HasOne

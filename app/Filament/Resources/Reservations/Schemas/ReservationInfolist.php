@@ -39,6 +39,11 @@ class ReservationInfolist
             Section::make('ผู้เข้าร่วม')
                 ->columnSpanFull()
                 ->schema([
+                    TextEntry::make('guest_count')
+                        ->label('ผู้ติดตาม (ไม่มีบัญชี)')
+                        ->formatStateUsing(fn ($state) => $state.' คน')
+                        ->helperText(fn (\App\Models\Reservation $record) => 'รวมทั้งหมด '.$record->peopleCount().' คน · ผู้จองรับผิดชอบผู้ติดตาม')
+                        ->visible(fn (\App\Models\Reservation $record) => $record->guest_count > 0),
                     RepeatableEntry::make('participants')
                         ->hiddenLabel()
                         ->columns(['default' => 1, 'sm' => 3])

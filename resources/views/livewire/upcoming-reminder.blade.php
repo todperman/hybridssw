@@ -103,7 +103,7 @@
                     </p>
 
                     <p class="mt-1.5 text-[12px] text-muted">
-                        ผู้เข้าร่วม {{ $reservation->participants_count }} คน
+                        ผู้เข้าร่วม {{ $reservation->peopleLabel() }}
                         @unless ($isTrainer)
                             · {{ $reservation->trainer?->user?->displayName() ?? 'ไม่มี Trainer' }}
                         @endunless

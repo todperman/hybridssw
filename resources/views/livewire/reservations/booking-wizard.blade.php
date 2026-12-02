@@ -104,10 +104,29 @@
         <section class="card overflow-hidden">
             <div class="card-head flex items-center justify-between gap-3">
                 <h2 class="font-display text-[17px] font-bold text-grad">3. ผู้เข้าร่วม</h2>
-                <span class="chip bg-brand-light/40 text-brand-dark">{{ count($memberIds) }}/{{ $maxTrainees }} คน</span>
+                <span class="chip bg-brand-light/40 text-brand-dark">{{ $people }}/{{ $maxTrainees }} คน</span>
             </div>
 
             <div class="space-y-4 p-4 sm:p-5">
+                {{-- จำนวนคนที่มา: จองคนเดียวแต่บอกได้ว่ามากี่คน คนที่ไม่ได้เพิ่มเป็นสมาชิกนับเป็นผู้ติดตาม --}}
+                <div>
+                    <p class="text-sm font-medium text-ink">มากี่คน{{ $trainee ? ' (รวมคุณ)' : '' }}</p>
+                    <div class="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="จำนวนคนที่มา">
+                        @for ($n = 1; $n <= $maxTrainees; $n++)
+                            @php($onN = $people === $n)
+                            @php($tooFew = $n < count($memberIds))
+                            <button type="button" wire:click="setPeople({{ $n }})" wire:key="ppl-{{ $n }}" role="radio" aria-checked="{{ $onN ? 'true' : 'false' }}"
+                                    @disabled($tooFew)
+                                    class="grid h-11 min-w-[44px] place-items-center rounded-full border px-3 font-display text-[15px] font-bold transition
+                                           {{ $onN ? 'border-brand-dark bg-brand-dark text-white shadow-soft' : 'border-line bg-white/70 text-ink hover:border-brand-deep' }}
+                                           disabled:cursor-not-allowed disabled:opacity-35">
+                                {{ $n }}
+                            </button>
+                        @endfor
+                    </div>
+                    <p class="mt-1.5 text-xs text-muted">ราคาคิดตามจำนวนคนที่มา ไม่จำเป็นต้องเพิ่มทุกคนเป็นสมาชิก</p>
+                </div>
+
                 @if ($this->participants->isNotEmpty())
                     <ul class="divide-y divide-line rounded-xl border border-line bg-white/60">
                         @foreach ($this->participants as $m)
@@ -133,7 +152,17 @@
                         @endforeach
                     </ul>
                 @else
-                    <p class="text-sm text-muted">ยังไม่มีผู้เข้าร่วม เพิ่มลูกเทรนอย่างน้อย 1 คน</p>
+                    <p class="text-sm text-muted">ยังไม่มีผู้เข้าร่วม เพิ่มลูกเทรนอย่างน้อย 1 คน (ผู้ชำระเงินต้องเป็นสมาชิก)</p>
+                @endif
+
+                @if ($this->guests() > 0)
+                    <div class="flex items-start gap-3 rounded-xl border border-dashed border-brand-deep/40 bg-brand-light/10 px-3 py-2.5">
+                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-brand-deep">@svg('lucide-users', 'h-4 w-4')</span>
+                        <div class="min-w-0">
+                            <p class="text-sm font-medium text-ink">ผู้ติดตาม {{ $this->guests() }} คน · ไม่ต้องมีบัญชี</p>
+                            <p class="text-xs leading-relaxed text-muted">นับรวมในราคา ผู้จองรับผิดชอบแจ้งข้อมูลสุขภาพของผู้ติดตามให้ Trainer ทราบ อยากให้ใครใช้สิทธิ์ฟรีหรือเห็นการจองด้วย เพิ่มเขาเป็นสมาชิกด้านล่างแทน</p>
+                        </div>
+                    </div>
                 @endif
 
                 @if ($lookupError)
@@ -312,7 +341,7 @@
                 <div class="min-w-0 flex-1">
                     <p class="truncate text-[13px] text-muted">
                         @if ($start)
-                            {{ $selected->locale('th')->isoFormat('ddd D MMM') }} · {{ $start }}–{{ $this->startAt->addHours($hours)->format('H:i') }} · {{ count($memberIds) }} คน
+                            {{ $selected->locale('th')->isoFormat('ddd D MMM') }} · {{ $start }}–{{ $this->startAt->addHours($hours)->format('H:i') }} · {{ $people }} คน
                         @else
                             เลือกเวลาเริ่มเพื่อดูสรุป
                         @endif
@@ -327,9 +356,6 @@
                         </button>
                     </p>
                 </div>
-                <p class="order-last w-full text-[11.5px] leading-snug text-muted sm:order-none sm:w-auto sm:max-w-[16rem]">
-                    ราคาเป็นบาท (THB) · การจองถือว่ายอมรับ<a href="{{ route('public.policy', 'terms') }}" target="_blank" class="text-brand-deep underline">ข้อกำหนด</a>และ<a href="{{ route('public.policy', 'refund') }}" target="_blank" class="text-brand-deep underline">นโยบายยกเลิกและคืนเงิน</a>
-                </p>
                 @php($ready = $priced && $start && $payerId && count($memberIds) > 0 && (! $trainee || $trainerId || $noTrainer))
                 <button type="button" wire:click="submit" wire:loading.attr="disabled" wire:target="submit"
                         @disabled(! $ready)
@@ -338,6 +364,9 @@
                     <span wire:loading wire:target="submit">กำลังจอง…</span>
                 </button>
             </div>
+            <p class="mt-2 border-t border-line/70 pt-2 text-[11.5px] leading-snug text-muted">
+                ราคาเป็นบาท (THB) · การจองถือว่ายอมรับ<a href="{{ route('public.policy', 'terms') }}" target="_blank" class="text-brand-deep underline">ข้อกำหนด</a>และ<a href="{{ route('public.policy', 'refund') }}" target="_blank" class="text-brand-deep underline">นโยบายยกเลิกและคืนเงิน</a>
+            </p>
         </div>
     </div>
 </div>
