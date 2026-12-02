@@ -156,11 +156,33 @@
                 @endif
 
                 @if ($this->guests() > 0)
-                    <div class="flex items-start gap-3 rounded-xl border border-dashed border-brand-deep/40 bg-brand-light/10 px-3 py-2.5">
-                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-brand-deep">@svg('lucide-users', 'h-4 w-4')</span>
-                        <div class="min-w-0">
-                            <p class="text-sm font-medium text-ink">ผู้ติดตาม {{ $this->guests() }} คน · ไม่ต้องมีบัญชี</p>
-                            <p class="text-xs leading-relaxed text-muted">นับรวมในราคา ผู้จองรับผิดชอบแจ้งข้อมูลสุขภาพของผู้ติดตามให้ Trainer ทราบ อยากให้ใครใช้สิทธิ์ฟรีหรือเห็นการจองด้วย เพิ่มเขาเป็นสมาชิกด้านล่างแทน</p>
+                    <div class="rounded-xl border border-dashed border-brand-deep/40 bg-brand-light/10 p-3">
+                        <div class="flex items-start gap-3">
+                            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-brand-deep">@svg('lucide-users', 'h-4 w-4')</span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-medium text-ink">ผู้ติดตาม {{ $this->guests() }} คน · ไม่ต้องมีบัญชี</p>
+                                <p class="text-xs leading-relaxed text-muted">กรอกชื่อเล่นและเบอร์ไว้ให้ Trainer ติดต่อและใช้กรณีฉุกเฉิน ผู้จองรับผิดชอบแจ้งข้อมูลสุขภาพของผู้ติดตาม อยากให้ใครใช้สิทธิ์ฟรีหรือเห็นการจองด้วย เพิ่มเขาเป็นสมาชิกด้านล่างแทน</p>
+                            </div>
+                        </div>
+
+                        <div class="mt-3 space-y-2">
+                            @foreach ($guestRows as $i => $g)
+                                <div wire:key="guest-{{ $i }}" class="grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2">
+                                    <span class="mt-3 text-center font-display text-[13px] font-bold text-muted">{{ $i + 1 }}</span>
+                                    <div>
+                                        <input type="text" wire:model.blur="guestRows.{{ $i }}.name" placeholder="ชื่อเล่น" autocomplete="off" maxlength="60"
+                                               aria-label="ชื่อเล่นผู้ติดตามคนที่ {{ $i + 1 }}"
+                                               class="min-h-[44px] w-full rounded-xl border-line bg-white text-sm @error('guestRows.'.$i.'.name') border-red-400 @enderror">
+                                        @error('guestRows.'.$i.'.name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <input type="tel" wire:model.blur="guestRows.{{ $i }}.phone" placeholder="เบอร์มือถือ" autocomplete="off" inputmode="tel" maxlength="20"
+                                               aria-label="เบอร์ผู้ติดตามคนที่ {{ $i + 1 }}"
+                                               class="min-h-[44px] w-full rounded-xl border-line bg-white text-sm @error('guestRows.'.$i.'.phone') border-red-400 @enderror">
+                                        @error('guestRows.'.$i.'.phone') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                </div>
+                            @endforeach
                         </div>
                     </div>
                 @endif
@@ -356,7 +378,8 @@
                         </button>
                     </p>
                 </div>
-                @php($ready = $priced && $start && $payerId && count($memberIds) > 0 && (! $trainee || $trainerId || $noTrainer))
+                @php($guestsFilled = collect($guestRows)->every(fn ($g) => filled($g['name'] ?? null) && filled($g['phone'] ?? null)))
+                @php($ready = $priced && $start && $payerId && count($memberIds) > 0 && $guestsFilled && (! $trainee || $trainerId || $noTrainer))
                 <button type="button" wire:click="submit" wire:loading.attr="disabled" wire:target="submit"
                         @disabled(! $ready)
                         class="btn-grad shrink-0 px-5 py-3 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-50">

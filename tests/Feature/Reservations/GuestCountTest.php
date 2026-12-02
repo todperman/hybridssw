@@ -40,9 +40,10 @@ class GuestCountTest extends TestCase
         $booker = $this->makeMember($gym);
         $trainer = $this->makeAvailableTrainer($gym, ['type' => TrainerType::External, 'bank_code' => 'KBANK', 'bank_account_number' => '1234567890', 'bank_account_name' => 'ครู']);
 
-        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 2, [$booker->id], $booker->id, $trainer, $booker->user, Reservation::VIA_TRAINEE, null, guests: 2);
+        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 2, [$booker->id], $booker->id, $trainer, $booker->user, Reservation::VIA_TRAINEE, null, [['name' => 'บี', 'phone' => '0811111111'], ['name' => 'ซี', 'phone' => '082-222-2222']]);
 
         $this->assertSame(2, $r->guest_count);
+        $this->assertSame([['name' => 'บี', 'phone' => '0811111111'], ['name' => 'ซี', 'phone' => '0822222222']], $r->fresh()->guestList(), 'เบอร์เก็บเป็นตัวเลขล้วน');
         $this->assertSame(3, $r->peopleCount());
         $this->assertSame('3900.00', (string) $r->amount, '3 คนมี Trainer ฿1,950 × 2 ชม.');
         $this->assertSame('3 คน (ผู้ติดตาม 2)', $r->peopleLabel());
@@ -61,7 +62,7 @@ class GuestCountTest extends TestCase
         $staff = $this->makeMember($gym);
         $staff->setMemberType(MemberType::where('code', 'hospital_staff')->firstOrFail(), null, $admin, 'ทดสอบ');
 
-        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$staff->id], $staff->id, $this->makeAvailableTrainer($gym), $staff->user, Reservation::VIA_TRAINEE, null, guests: 1);
+        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$staff->id], $staff->id, $this->makeAvailableTrainer($gym), $staff->user, Reservation::VIA_TRAINEE, null, [['name' => 'เพื่อน', 'phone' => '0833333333']]);
 
         $this->assertSame('775.00', (string) $r->amount, '2 คน ฿1,550 หักส่วนของบุคลากร ฿775 ผู้ติดตามจ่ายส่วนของตัวเอง');
     }
@@ -74,7 +75,7 @@ class GuestCountTest extends TestCase
         $booker = $this->makeMember($gym);
 
         try {
-            $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$booker->id], $booker->id, $this->makeAvailableTrainer($gym), $booker->user, Reservation::VIA_TRAINEE, null, guests: 6);
+            $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$booker->id], $booker->id, $this->makeAvailableTrainer($gym), $booker->user, Reservation::VIA_TRAINEE, null, array_fill(0, 6, ['name' => 'ก', 'phone' => '0811111111']));
             $this->fail('7 คนต้องเกินเพดาน 6');
         } catch (ReservationException $e) {
             $this->assertSame('group_size', $e->reason);
@@ -84,7 +85,7 @@ class GuestCountTest extends TestCase
         config(['gym.reservation.no_trainer_rule' => 'all']);
 
         try {
-            $this->reservations()->create($gym, $this->tomorrowAt(10), 1, [$booker->id], $booker->id, null, $booker->user, Reservation::VIA_TRAINEE, null, guests: 1);
+            $this->reservations()->create($gym, $this->tomorrowAt(10), 1, [$booker->id], $booker->id, null, $booker->user, Reservation::VIA_TRAINEE, null, [['name' => 'ก', 'phone' => '0811111111']]);
             $this->fail('ผู้ติดตามไม่มีสิทธิ์เข้าใช้เอง');
         } catch (ReservationException $e) {
             $this->assertSame('trainer_required', $e->reason);
@@ -107,7 +108,8 @@ class GuestCountTest extends TestCase
             ->call('chooseTrainer', $trainer->id)
             ->call('setPeople', 3)
             ->assertSet('people', 3)
-            ->assertSee('ผู้ติดตาม 2 คน');
+            ->assertSee('ผู้ติดตาม 2 คน')
+            ->assertCount('guestRows', 2);
 
         $this->assertSame(3, $page->instance()->quote->people);
         $this->assertSame(1950.0, $page->instance()->quote->amount);
@@ -118,15 +120,48 @@ class GuestCountTest extends TestCase
         $page->set('lookup', '0811112222')->call('addMember')->assertSet('people', 3)->assertSee('ผู้ติดตาม 1 คน');
 
         // ลดต่ำกว่าจำนวนสมาชิกไม่ได้ เกินเพดานไม่ได้
-        $page->call('setPeople', 1)->assertSet('people', 2)->call('setPeople', 99)->assertSet('people', 6)->call('setPeople', 3);
+        $page->call('setPeople', 1)->assertSet('people', 2)->call('setPeople', 99)->assertSet('people', 6)->assertCount('guestRows', 4)->call('setPeople', 3)->assertCount('guestRows', 1);
 
-        $page->call('submit')->assertHasNoErrors();
+        // ยังไม่กรอกชื่อ/เบอร์ผู้ติดตาม = จองไม่ได้ เบอร์ผิดรูปแบบก็ไม่ได้
+        $page->call('submit')->assertHasErrors(['guestRows.0.name', 'guestRows.0.phone']);
+        $page->set('guestRows.0.name', 'ต้น')->set('guestRows.0.phone', '12345')->call('submit')->assertHasErrors(['guestRows.0.phone']);
+        $page->set('guestRows.0.phone', '089-123-4567')->call('submit')->assertHasNoErrors();
 
         $r = Reservation::latest('id')->firstOrFail();
         $this->assertSame(1, $r->guest_count);
+        $this->assertSame([['name' => 'ต้น', 'phone' => '0891234567']], $r->guestList());
         $this->assertSame(2, $r->participants()->count());
         $this->assertSame(3, $r->peopleCount());
 
-        $this->actingAs($booker->user)->get('/reservations/'.$r->reference)->assertOk()->assertSee('ผู้ติดตาม 1 คน')->assertSee('3 คน (ผู้ติดตาม 1)');
+        $this->actingAs($booker->user)->get('/reservations/'.$r->reference)->assertOk()->assertSee('ต้น')->assertSee('089-123-4567')->assertSee('3 คน (ผู้ติดตาม 1)');
+    }
+
+    #[Test]
+    public function the_service_refuses_guests_without_a_name_or_a_mobile_number(): void
+    {
+        $gym = $this->gym();
+        $booker = $this->makeMember($gym);
+        $trainer = $this->makeAvailableTrainer($gym);
+
+        foreach ([[['name' => '', 'phone' => '0811111111'], 'guest_name'], [['name' => 'ก', 'phone' => '021234567'], 'guest_phone'], [['name' => 'ก', 'phone' => ''], 'guest_phone']] as [$guest, $reason]) {
+            try {
+                $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$booker->id], $booker->id, $trainer, $booker->user, Reservation::VIA_TRAINEE, null, [$guest]);
+                $this->fail('ต้องปฏิเสธ '.$reason);
+            } catch (ReservationException $e) {
+                $this->assertSame($reason, $e->reason);
+            }
+        }
+
+        $this->assertSame(0, Reservation::count());
+    }
+
+    #[Test]
+    public function admins_see_guest_names_and_phones(): void
+    {
+        $gym = $this->gym();
+        $booker = $this->makeMember($gym);
+        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$booker->id], $booker->id, $this->makeAvailableTrainer($gym), $booker->user, Reservation::VIA_TRAINEE, null, [['name' => 'น้องเอ', 'phone' => '0812223333']]);
+
+        $this->actingAs($this->makeAdmin($gym))->get('/admin/reservations/'.$r->id)->assertOk()->assertSee('น้องเอ · 081-222-3333')->assertSee('รวมทั้งหมด 2 คน');
     }
 }

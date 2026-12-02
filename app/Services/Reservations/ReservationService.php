@@ -57,16 +57,18 @@ class ReservationService
         User $actor,
         string $via,
         ?string $couponCode = null,
-        int $guests = 0,
+        array $guestDetails = [],
     ): Reservation {
         $start = CarbonImmutable::parse($start)->second(0);
 
         $this->assertTiming($branch, $start, $hours);
         $members = $this->participants($branch, $memberIds);
         $max = max(1, (int) $branch->max_trainees);
+        $guestRows = $this->guestRows($guestDetails);
+        $guests = count($guestRows);
 
         // ผู้ติดตามไม่มีบัญชี นับรวมกับสมาชิกต้องไม่เกินจำนวนคนสูงสุดของสาขา
-        if ($guests < 0 || $members->count() + $guests > $max) {
+        if ($members->count() + $guests > $max) {
             throw ReservationException::groupSize($max);
         }
 
@@ -116,7 +118,7 @@ class ReservationService
         $waived = $quote->isFree();
 
         try {
-            $reservation = DB::transaction(function () use ($branch, $start, $hours, $members, $payerMemberId, $trainer, $actor, $via, $holdUntil, $quote, $waived, $coupon, $guests) {
+            $reservation = DB::transaction(function () use ($branch, $start, $hours, $members, $payerMemberId, $trainer, $actor, $via, $holdUntil, $quote, $waived, $coupon, $guests, $guestRows) {
                 $this->releaseStaleHolds($branch, $start, $hours, $trainer, $members);
 
                 $reservation = Reservation::create([
@@ -129,6 +131,7 @@ class ReservationService
                     'ends_at' => $start->addHours($hours),
                     'hours' => $hours,
                     'guest_count' => $guests,
+                    'guests' => $guestRows ?: null,
                     'status' => $waived ? ReservationStatus::Confirmed : ReservationStatus::PendingPayment,
                     'hold_expires_at' => $waived ? null : $holdUntil,
                     'confirmed_at' => $waived ? now() : null,
@@ -664,6 +667,33 @@ class ReservationService
         }
 
         return $free;
+    }
+
+    /**
+     * ตรวจข้อมูลผู้ติดตาม: ทุกคนต้องมีชื่อเล่นและเบอร์มือถือที่ถูกต้อง เก็บเบอร์เป็นตัวเลขล้วน
+     *
+     * @return array<int, array{name: string, phone: string}>
+     */
+    public function guestRows(array $guestDetails): array
+    {
+        $rows = [];
+
+        foreach (array_values($guestDetails) as $i => $g) {
+            $name = trim((string) ($g['name'] ?? ''));
+            $phone = \App\Rules\ThaiPhone::digits($g['phone'] ?? '');
+
+            if ($name === '' || mb_strlen($name) > 60) {
+                throw new ReservationException('กรอกชื่อเล่นของผู้ติดตามคนที่ '.($i + 1), 'guest_name');
+            }
+
+            if (strlen($phone) !== 10 || ! str_starts_with($phone, '0')) {
+                throw new ReservationException('เบอร์ของผู้ติดตาม '.$name.' ต้องเป็นเบอร์มือถือ 10 หลัก', 'guest_phone');
+            }
+
+            $rows[] = ['name' => $name, 'phone' => $phone];
+        }
+
+        return $rows;
     }
 
     /** ผู้ติดตามไม่มีบัญชีจึงไม่มีสิทธิ์เข้าใช้เอง กติกา "ทุกคนต้องมีสิทธิ์" จึงไม่ผ่านเมื่อมีผู้ติดตาม */

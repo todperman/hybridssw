@@ -41,7 +41,11 @@ class ReservationInfolist
                 ->schema([
                     TextEntry::make('guest_count')
                         ->label('ผู้ติดตาม (ไม่มีบัญชี)')
-                        ->formatStateUsing(fn ($state) => $state.' คน')
+                        ->state(fn (\App\Models\Reservation $record) => collect($record->guestList())
+                            ->map(fn ($g) => $g['name'].' · '.\App\Rules\ThaiPhone::format($g['phone']))
+                            ->whenEmpty(fn ($c) => $c->push($record->guest_count.' คน'))
+                            ->all())
+                        ->listWithLineBreaks()
                         ->helperText(fn (\App\Models\Reservation $record) => 'รวมทั้งหมด '.$record->peopleCount().' คน · ผู้จองรับผิดชอบผู้ติดตาม')
                         ->visible(fn (\App\Models\Reservation $record) => $record->guest_count > 0),
                     RepeatableEntry::make('participants')

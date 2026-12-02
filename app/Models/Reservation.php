@@ -26,7 +26,7 @@ class Reservation extends Model
 
     protected $fillable = [
         'reference', 'branch_id', 'trainer_id', 'payer_member_id', 'created_by_user_id', 'created_via',
-        'starts_at', 'ends_at', 'hours', 'guest_count', 'status', 'hold_expires_at',
+        'starts_at', 'ends_at', 'hours', 'guest_count', 'guests', 'status', 'hold_expires_at',
         'hourly_rate', 'amount', 'pricing', 'coupon_id', 'discount_amount', 'currency',
         'confirmed_at', 'expired_at', 'cancelled_at', 'cancelled_by_user_id', 'cancellation_reason',
         'refund_status', 'notes',
@@ -43,6 +43,7 @@ class Reservation extends Model
             'cancelled_at' => 'datetime',
             'hours' => 'integer',
             'guest_count' => 'integer',
+            'guests' => 'array',
             'hourly_rate' => 'decimal:2',
             'amount' => 'decimal:2',
             'discount_amount' => 'decimal:2',
@@ -91,6 +92,12 @@ class Reservation extends Model
             ?? ($this->relationLoaded('participants') ? $this->participants->count() : $this->participants()->count());
 
         return (int) $members + (int) $this->guest_count;
+    }
+
+    /** @return array<int, array{name: string, phone: string}> ผู้ติดตามที่ผู้จองกรอกไว้ */
+    public function guestList(): array
+    {
+        return array_values(array_filter((array) $this->guests, fn ($g) => is_array($g) && filled($g['name'] ?? null)));
     }
 
     /** "3 คน" หรือ "3 คน (ผู้ติดตาม 2)" */

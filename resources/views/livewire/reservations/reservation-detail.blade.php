@@ -313,12 +313,21 @@
                                 {{ $m->user->displayName() }}
                             </span>
                         @endforeach
-                        @if ($r->guest_count > 0)
-                            <span class="inline-flex items-center gap-2 rounded-full border border-dashed border-line py-1 pl-1 pr-3 text-muted">
-                                <span class="grid h-7 w-7 place-items-center rounded-full bg-white">@svg('lucide-user-round', 'h-4 w-4')</span>
-                                ผู้ติดตาม {{ $r->guest_count }} คน
+                        @forelse ($r->guestList() as $g)
+                            <span class="inline-flex items-center gap-2 rounded-full border border-dashed border-line py-1 pl-1 pr-3 text-ink">
+                                <span class="grid h-7 w-7 place-items-center rounded-full bg-white text-muted">@svg('lucide-user-round', 'h-4 w-4')</span>
+                                {{ $g['name'] }}
+                                <a href="tel:{{ $g['phone'] }}" class="text-[12px] text-brand-deep">{{ \App\Rules\ThaiPhone::format($g['phone']) }}</a>
+                                <span class="text-[11px] text-muted">ผู้ติดตาม</span>
                             </span>
-                        @endif
+                        @empty
+                            @if ($r->guest_count > 0)
+                                <span class="inline-flex items-center gap-2 rounded-full border border-dashed border-line py-1 pl-1 pr-3 text-muted">
+                                    <span class="grid h-7 w-7 place-items-center rounded-full bg-white">@svg('lucide-user-round', 'h-4 w-4')</span>
+                                    ผู้ติดตาม {{ $r->guest_count }} คน
+                                </span>
+                            @endif
+                        @endforelse
                     </dd>
                 </div>
             </dl>

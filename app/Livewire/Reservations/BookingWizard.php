@@ -44,6 +44,9 @@ class BookingWizard extends Component
 
     /** จำนวนคนทั้งหมดที่มา คนที่ไม่ได้เพิ่มเป็นสมาชิกนับเป็นผู้ติดตาม (ไม่ต้องมีบัญชี) */
     public int $people = 1;
+
+    /** @var array<int, array{name: string, phone: string}> ชื่อเล่นและเบอร์ของผู้ติดตามแต่ละคน */
+    public array $guestRows = [];
     public string $lookup = '';
     public ?string $lookupError = null;
 
@@ -421,6 +424,18 @@ class BookingWizard extends Component
             return;
         }
 
+        $this->syncGuestRows();
+
+        if ($this->guests() > 0) {
+            $this->validate([
+                'guestRows.*.name' => ['required', 'string', 'max:60'],
+                'guestRows.*.phone' => ['required', 'string', new \App\Rules\ThaiPhone],
+            ], [
+                'guestRows.*.name.required' => 'กรอกชื่อเล่นของผู้ติดตาม',
+                'guestRows.*.phone.required' => 'กรอกเบอร์ของผู้ติดตาม',
+            ]);
+        }
+
         $trainer = $this->trainerId ? Trainer::find($this->trainerId) : null;
 
         try {
@@ -434,7 +449,7 @@ class BookingWizard extends Component
                 auth()->user(),
                 $this->isTrainee() ? Reservation::VIA_TRAINEE : Reservation::VIA_TRAINER,
                 $this->couponApplied,
-                $this->guests(),
+                $this->guestRows,
             );
         } catch (ReservationException $e) {
             $this->error = $e->getMessage();
@@ -459,8 +474,23 @@ class BookingWizard extends Component
         $this->afterGroupChanged();
     }
 
+    /** ให้จำนวนแถวผู้ติดตามเท่ากับจำนวนผู้ติดตาม เก็บค่าที่กรอกไว้แล้ว ตัดแถวท้ายเมื่อลดคน */
+    protected function syncGuestRows(): void
+    {
+        $n = $this->guests();
+        $rows = array_slice(array_values($this->guestRows), 0, $n);
+
+        while (count($rows) < $n) {
+            $rows[] = ['name' => '', 'phone' => ''];
+        }
+
+        $this->guestRows = $rows;
+    }
+
     protected function afterGroupChanged(): void
     {
+        $this->syncGuestRows();
+
         unset($this->participants, $this->mayGoWithoutTrainer, $this->teamShortcuts, $this->groups, $this->quote);
 
         // กลุ่มเปลี่ยนแล้วไม่มีสิทธิ์ไปแบบไม่มี Trainer แล้ว ต้องกลับมาเลือก Trainer
