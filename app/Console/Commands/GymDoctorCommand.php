@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\MemberStatus;
+use App\Enums\RaceEntryStatus;
 use App\Enums\RefundStatus;
 use App\Enums\RequestStatus;
 use App\Enums\ReservationStatus;
@@ -10,12 +11,22 @@ use App\Enums\TrainerStatus;
 use App\Models\Branch;
 use App\Models\Member;
 use App\Models\Payment;
+use App\Models\Race;
+use App\Models\RaceEntry;
+use App\Models\RacePayment;
 use App\Models\Reservation;
 use App\Models\ReservationRequest;
 use App\Models\ScheduleTemplate;
 use App\Models\Trainer;
+use App\Services\Notify\Notifier;
+use App\Services\Payments\Omise\OmiseClient;
+use App\Services\Payments\Omise\OmiseException;
+use App\Services\Payments\Omise\PaymentMethods;
 use App\Services\Reservations\OpeningHours;
+use App\Support\MailSettings;
 use App\Support\RegistrationRules;
+use App\Support\SiteInfo;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -54,6 +65,9 @@ class GymDoctorCommand extends Command
         $this->checkTemplates();
         $this->checkOpenHours();
         $this->checkTrainers();
+
+        $this->section('งานแข่ง');
+        $this->checkRace();
 
         $this->section('ความเร็ว');
         $this->checkSpeed();
@@ -121,7 +135,7 @@ class GymDoctorCommand extends Command
     /** หน้าสาธารณะที่ผู้ตรวจร้านค้า (Omise) ต้องเห็น: ข้อมูลติดต่อครบไหม */
     protected function checkSite(): void
     {
-        $missing = \App\Support\SiteInfo::missing();
+        $missing = SiteInfo::missing();
 
         if ($missing) {
             $this->caution('หน้าติดต่อ/นโยบายยังขาด: '.implode(', ', $missing), 'หลังบ้าน → ตั้งค่าระบบ → ข้อมูลเว็บไซต์และนโยบาย');
@@ -142,10 +156,10 @@ class GymDoctorCommand extends Command
         if (config('mail.default') === 'log') {
             $this->caution('อีเมลยังเป็นโหมด log ไม่ได้ส่งถึงใครจริง', 'ตั้ง SMTP ที่หลังบ้าน → ตั้งค่าระบบ → อีเมลแจ้งเตือน แล้วกด "ส่งเมลทดสอบ"');
         } else {
-            $this->ok(\App\Support\MailSettings::summary());
+            $this->ok(MailSettings::summary());
         }
 
-        $admin = \App\Services\Notify\Notifier::adminEmail();
+        $admin = Notifier::adminEmail();
 
         if ($admin) {
             $this->ok('สำเนาทุกเหตุการณ์ส่งถึง '.$admin);
@@ -180,12 +194,12 @@ class GymDoctorCommand extends Command
             return;
         }
 
-        $client = app(\App\Services\Payments\Omise\OmiseClient::class);
+        $client = app(OmiseClient::class);
 
         try {
             $account = $client->account();
             $capability = $client->capability();
-        } catch (\App\Services\Payments\Omise\OmiseException $e) {
+        } catch (OmiseException $e) {
             $this->broken('เชื่อมต่อ Omise ไม่ได้: '.$e->getMessage(), 'ตรวจคีย์ใน .env และว่าเซิร์ฟเวอร์ออกอินเทอร์เน็ตไปที่ api.omise.co ได้');
 
             return;
@@ -199,7 +213,7 @@ class GymDoctorCommand extends Command
 
         $enabled = collect($capability['payment_methods'] ?? [])->pluck('name')->all();
         $wanted = config('services.omise.methods', []);
-        $available = \App\Services\Payments\Omise\PaymentMethods::available($wanted, $enabled);
+        $available = PaymentMethods::available($wanted, $enabled);
         $missing = array_values(array_diff($wanted, array_keys($available)));
 
         if ($available !== []) {
@@ -341,6 +355,50 @@ class GymDoctorCommand extends Command
      * รายการรอชำระที่เลยเวลามานานแล้วยังไม่ถูกปิด แปลว่า schedule:run ไม่ได้ทำงาน
      * ระบบยังกันจองซ้อนได้ แต่ผู้ใช้จะเห็นสถานะค้างเป็น "รอชำระเงิน" และไม่ได้รับแจ้งว่าหมดอายุ
      */
+    /** งานแข่ง: เตือนอย่างเดียว ไม่ทำให้ระบบจองยิม "ไม่ผ่าน" */
+    protected function checkRace(): void
+    {
+        is_dir(public_path('storage'))
+            ? $this->ok('มี public/storage รูปที่อัปโหลดแสดงบนเว็บได้')
+            : $this->caution('ยังไม่มี public/storage รูปที่อัปโหลด (รูปผู้แข่ง โลโก้ผู้สนับสนุน รูปสถานี) จะไม่แสดง', 'php artisan storage:link');
+
+        function_exists('imagecreatefromstring')
+            ? $this->ok('PHP มี GD ผู้แข่งอัปโหลดรูปโปรไฟล์ได้')
+            : $this->caution('PHP ไม่มี GD ผู้แข่งอัปโหลดรูปโปรไฟล์ไม่ได้ (สมัครได้ แต่ต้องไม่ใส่รูป)', 'เปิด extension gd ใน PHP ของ Plesk');
+
+        $race = Race::current();
+
+        if (! $race) {
+            $this->ok('ยังไม่มีงานแข่งที่เผยแพร่ (ถ้าจะเปิดรับสมัคร: หลังบ้าน → งานแข่ง → สร้าง)');
+
+            return;
+        }
+
+        $taken = $race->takenCount();
+        $this->ok($race->title().' · '.$race->stateLabel().' · รับแล้ว '.$taken.($race->capacity ? ' / '.$race->capacity : '').' ที่');
+
+        if (! $race->event_starts_at) {
+            $this->caution('ยังไม่ได้ตั้งวันแข่ง', 'หลังบ้าน → งานแข่ง → แก้ไข → วันและเวลาแข่ง');
+        }
+
+        if ($race->registration_paused) {
+            $this->caution('ปิดรับสมัครด้วยสวิตช์ "ปิดรับสมัครทันที" อยู่', 'ปิดสวิตช์ในหลังบ้านเมื่อจะเปิดรับต่อ');
+        }
+
+        $stuck = RaceEntry::where('status', RaceEntryStatus::PendingPayment->value)
+            ->where('hold_expires_at', '<', now()->subMinutes(10))->count();
+
+        if ($stuck > 0) {
+            $this->caution("มีใบสมัครแข่งที่หมดเวลาชำระแล้วแต่ยังไม่ถูกปิด {$stuck} ใบ ตัวตั้งเวลาอาจไม่ได้ทำงาน", 'ตั้ง Scheduled Task ให้รัน php artisan schedule:run ทุก 1 นาที (deploy.ps1 -InstallScheduler)');
+        }
+
+        $review = RacePayment::where('needs_review', true)->count();
+
+        if ($review > 0) {
+            $this->caution("มีค่าสมัครแข่งที่ต้องตรวจ {$review} รายการ (จ่ายหลังหมดเวลาหรือจ่ายซ้ำ)", 'หลังบ้าน → งานแข่ง → ใบสมัคร');
+        }
+    }
+
     protected function checkScheduler(): void
     {
         $stuck = Reservation::where('status', ReservationStatus::PendingPayment->value)
@@ -431,7 +489,7 @@ class GymDoctorCommand extends Command
         }
 
         $last = end($m);
-        $when = \Carbon\Carbon::parse($last[1]);
+        $when = Carbon::parse($last[1]);
 
         // ข้อผิดพลาดเก่าที่ไม่เกิดซ้ำแล้วไม่ใช่ปัญหาตอนนี้ แจ้งไว้เป็นประวัติเฉย ๆ ไม่นับเป็นคำเตือน
         // log ก่อนแก้ timezone บันทึกเป็น UTC จึงเผื่อเวลาไว้หนึ่งวันเต็ม

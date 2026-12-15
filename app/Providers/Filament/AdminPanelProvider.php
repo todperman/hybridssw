@@ -2,24 +2,26 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Auth\Login;
+use App\Filament\Widgets\PendingTrainers;
+use App\Filament\Widgets\TodayOverview;
+use App\Support\BrandPalette;
+use Filament\FontProviders\GoogleFontProvider;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Pages\Dashboard;
-use App\Filament\Widgets\TodayOverview;
 use Filament\Panel;
 use Filament\PanelProvider;
-use App\Support\BrandPalette;
-use Filament\FontProviders\GoogleFontProvider;
 use Filament\Support\Enums\Width;
 use Filament\View\PanelsRenderHook;
-use Illuminate\Support\Facades\Blade;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
@@ -30,7 +32,7 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
-            ->login(\App\Filament\Auth\Login::class)
+            ->login(Login::class)
             ->brandName('Srisawan Hybrid Workout')
             ->favicon(asset('favicon.png'))
             // สัญลักษณ์เป็นสีดำ โหมดมืดจึงต้องใช้ไฟล์ที่เปลี่ยนส่วนดำเป็นขาว
@@ -48,7 +50,7 @@ class AdminPanelProvider extends PanelProvider
                 'danger' => BrandPalette::Clay,
             ])
             // งานประจำวันอยู่บนสุด งานตั้งค่าที่นาน ๆ แตะทีอยู่ล่าง
-            ->navigationGroups(['การจอง', 'คนในระบบ', 'เวลาเปิด', 'ตั้งค่าระบบ'])
+            ->navigationGroups(['การจอง', 'งานแข่ง', 'คนในระบบ', 'เวลาเปิด', 'ตั้งค่าระบบ'])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([
@@ -57,7 +59,7 @@ class AdminPanelProvider extends PanelProvider
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([
                 TodayOverview::class,
-                \App\Filament\Widgets\PendingTrainers::class,
+                PendingTrainers::class,
             ])
             ->middleware([
                 EncryptCookies::class,

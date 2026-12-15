@@ -1,13 +1,30 @@
 <?php
 
+use App\Http\Controllers\GuideController;
+use App\Http\Controllers\GuidePdfController;
+use App\Http\Controllers\OmiseReturnController;
+use App\Http\Controllers\OmiseWebhookController;
+use App\Http\Controllers\PayoutStatementController;
+use App\Http\Controllers\PublicPageController;
+use App\Http\Controllers\RaceOmiseReturnController;
+use App\Http\Controllers\RacePageController;
 use App\Http\Middleware\EnsureMemberIsApproved;
 use App\Http\Middleware\EnsureUserIsTrainer;
+use App\Livewire\Actions\Logout;
 use App\Livewire\MemberRegistration;
+use App\Livewire\Race\AthleteJoin;
+use App\Livewire\Race\EntryPage;
+use App\Livewire\Race\MyEntries;
+use App\Livewire\Race\RacerSignup;
+use App\Livewire\Race\Registration;
 use App\Livewire\Reservations\AvailabilityCalendar;
 use App\Livewire\Reservations\BookingWizard;
 use App\Livewire\Reservations\ReservationDetail;
 use App\Livewire\Reservations\ReservationList;
 use App\Livewire\TeamJoin;
+use App\Livewire\Trainer\AvailabilityPlanner;
+use App\Livewire\Trainer\Earnings;
+use App\Livewire\Trainer\PendingApproval;
 use App\Livewire\Trainer\TeamRoster;
 use App\Livewire\TrainerRegistration;
 use Illuminate\Support\Facades\Route;
@@ -20,9 +37,32 @@ Route::get('/', fn () => auth()->check()
 )->name('home');
 
 // หน้าสาธารณะ: บริการและราคา ติดต่อ นโยบาย (ข้อกำหนดของผู้ให้บริการรับชำระเงิน) เปิดได้โดยไม่ต้องล็อกอิน
-Route::get('services', [\App\Http\Controllers\PublicPageController::class, 'services'])->name('public.services');
-Route::get('contact', [\App\Http\Controllers\PublicPageController::class, 'contact'])->name('public.contact');
-Route::get('policies/{key}', [\App\Http\Controllers\PublicPageController::class, 'policy'])->whereIn('key', ['refund', 'privacy', 'terms'])->name('public.policy');
+Route::get('services', [PublicPageController::class, 'services'])->name('public.services');
+Route::get('contact', [PublicPageController::class, 'contact'])->name('public.contact');
+Route::get('policies/{key}', [PublicPageController::class, 'policy'])->whereIn('key', ['refund', 'privacy', 'terms'])->name('public.policy');
+
+// งานแข่ง Srisawan Hybrid Race: หน้าโปรโมตเปิดได้ทุกคน สมัครต้องมีบัญชีก่อน
+// /race พาไปงานที่กำลังประกาศอยู่ เส้นทางคำเฉพาะต้องมาก่อน {slug}
+Route::prefix('race')->name('race.')->group(function () {
+    Route::get('/', [RacePageController::class, 'current'])->name('index');
+    Route::get('signup', RacerSignup::class)->middleware('guest')->name('signup');
+    Route::post('logout', function (Logout $logout) {
+        $logout();
+
+        return redirect()->route('race.index');
+    })->middleware('auth')->name('logout');
+
+    Route::middleware('auth')->group(function () {
+        Route::get('my', MyEntries::class)->name('my');
+        Route::get('entries/{reference}', EntryPage::class)->name('entry');
+        Route::get('entries/{reference}/payment-return', RaceOmiseReturnController::class)->name('payment-return');
+        Route::get('join/{token}', AthleteJoin::class)->name('athlete');
+    });
+
+    Route::get('{slug}', [RacePageController::class, 'show'])->name('show');
+    Route::get('{slug}/rules', [RacePageController::class, 'rules'])->name('rules');
+    Route::get('{slug}/register', Registration::class)->middleware('race.account')->name('register');
+});
 
 // คนทั่วไปสมัครสมาชิกเอง แล้วจองยิมเอง (ปิดได้ด้วย GYM_REGISTRATION_PUBLIC=false)
 Route::get('register', MemberRegistration::class)
@@ -51,25 +91,26 @@ Route::get('dashboard', function () {
             $user->trainer->isApproved() ? 'trainer.jobs' : 'trainer.pending'
         ),
         $user->member !== null => redirect()->route('member.reservations'),
-        default => view('dashboard'),
+        // บัญชีที่สมัครมาเพื่อแข่งอย่างเดียว ไม่มีโปรไฟล์สมาชิกยิมหรือเทรนเนอร์
+        default => redirect()->route('race.my'),
     };
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware(['auth', EnsureUserIsTrainer::class])->prefix('trainer')->name('trainer.')->group(function () {
     // หน้ารอผลอนุมัติ ต้องอยู่นอกการกันของ middleware ไม่งั้นจะ redirect วนหาตัวเอง
-    Route::get('pending', \App\Livewire\Trainer\PendingApproval::class)->name('pending');
+    Route::get('pending', PendingApproval::class)->name('pending');
 
     Route::get('jobs', ReservationList::class)->name('jobs');
     Route::get('calendar', AvailabilityCalendar::class)->name('calendar');
     Route::get('book', BookingWizard::class)->name('book');
-    Route::get('availability', \App\Livewire\Trainer\AvailabilityPlanner::class)->name('availability');
+    Route::get('availability', AvailabilityPlanner::class)->name('availability');
     Route::get('team', TeamRoster::class)->name('team');
-    Route::get('earnings', \App\Livewire\Trainer\Earnings::class)->name('earnings');
+    Route::get('earnings', Earnings::class)->name('earnings');
 });
 
 Route::middleware(['auth', EnsureMemberIsApproved::class])->prefix('member')->name('member.')->group(function () {
     // หน้าสถานะการสมัคร middleware ปล่อยผ่านหน้านี้หน้าเดียวตอนยังไม่อนุมัติ
-    Route::get('pending', \App\Livewire\Member\PendingApproval::class)->name('pending');
+    Route::get('pending', App\Livewire\Member\PendingApproval::class)->name('pending');
 
     Route::get('book', BookingWizard::class)->name('book');
     Route::get('calendar', AvailabilityCalendar::class)->name('calendar');
@@ -82,21 +123,21 @@ Route::get('reservations/{reference}', ReservationDetail::class)
     ->name('reservations.show');
 
 // ธนาคารพากลับมาหลังยืนยันบัตร (3-D Secure)
-Route::get('reservations/{reference}/payment-return', \App\Http\Controllers\OmiseReturnController::class)
+Route::get('reservations/{reference}/payment-return', OmiseReturnController::class)
     ->middleware('auth')
     ->name('reservations.payment-return');
 
 Route::view('profile', 'profile')->middleware(['auth'])->name('profile');
 
 // คู่มือการใช้งาน เนื้อหาตามบทบาท ดึงกติกาจริงจากการตั้งค่า
-Route::get('guide', \App\Http\Controllers\GuideController::class)->middleware(['auth'])->name('guide');
-Route::get('guide.pdf', \App\Http\Controllers\GuidePdfController::class)->middleware(['auth'])->name('guide.pdf');
+Route::get('guide', GuideController::class)->middleware(['auth'])->name('guide');
+Route::get('guide.pdf', GuidePdfController::class)->middleware(['auth'])->name('guide.pdf');
 
 // ใบสรุปจ่ายส่วนแบ่ง (PDF) แอดมินเปิดจากหน้าส่วนแบ่ง เทรนเนอร์เปิดจากหน้ารายได้
-Route::get('payouts/{trainer}/{month}/statement.pdf', \App\Http\Controllers\PayoutStatementController::class)->middleware(['auth'])->name('payouts.statement');
+Route::get('payouts/{trainer}/{month}/statement.pdf', PayoutStatementController::class)->middleware(['auth'])->name('payouts.statement');
 
 // Omise แจ้งผลชำระ ยกเว้น CSRF ไว้ใน bootstrap/app.php
-Route::post('webhooks/omise', \App\Http\Controllers\OmiseWebhookController::class)
+Route::post('webhooks/omise', OmiseWebhookController::class)
     ->middleware('throttle:120,1')
     ->name('webhooks.omise');
 

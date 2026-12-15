@@ -1,10 +1,11 @@
 <?php
 
+use App\Http\Middleware\RequireRaceAccount;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Session\TokenMismatchException;
-use Illuminate\Foundation\Configuration\Middleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -16,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Omise เรียก webhook จากเซิร์ฟเวอร์ของเขาเอง ไม่มี CSRF token
         // ปลอดภัยเพราะตัวรับไม่เชื่อ payload เลย ดึงผลจาก Omise ด้วย secret key มาตรวจทุกครั้ง
         $middleware->validateCsrfTokens(except: ['webhooks/omise']);
+
+        // หน้าสมัครแข่งต้องมีบัญชี คนที่ยังไม่ล็อกอินไปหน้าสร้างบัญชีนักกีฬา (มีลิงก์ไปเข้าสู่ระบบ) แล้วกลับมาที่เดิม
+        $middleware->alias(['race.account' => RequireRaceAccount::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         /*

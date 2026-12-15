@@ -1,0 +1,86 @@
+<div>
+    @php($me = $this->athlete)
+    @php($e = $me->entry)
+    @php($race = $e->race)
+    @php($by = $e->user?->displayName() ?? 'ผู้สมัคร')
+
+    <section class="race-night text-white">
+        <div class="mx-auto max-w-3xl px-4 pb-8 pt-10 sm:px-6">
+            <p class="race-kicker text-brand-light">{{ $race->title() }}</p>
+            <h1 class="mt-2 font-display text-[28px] font-extrabold heading-th sm:text-[32px]">{{ $by }} สมัครแข่งให้คุณ</h1>
+            <p class="mt-2 text-[15px] text-white/75">ประเภท {{ $e->category->name }}{{ $race->event_starts_at ? ' · '.\App\Support\ThaiDate::long($race->event_starts_at) : '' }}{{ $race->venue_name ? ' · '.$race->venue_name : '' }}</p>
+
+            <div class="mt-6 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <p class="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-white/50">{{ $e->category->isTeam() ? 'รายชื่อทีม' : 'ผู้แข่ง' }}{{ $e->team_name ? ' · '.$e->team_name : '' }}</p>
+                <ul class="mt-3 space-y-2">
+                    @foreach ($e->athletes->sortBy('position') as $a)
+                        <li class="flex items-center gap-3">
+                            <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full {{ $a->id === $me->id ? 'bg-accent text-ink' : 'bg-white/10 text-white/80' }} font-display text-[13px] font-bold">{{ $a->position }}</span>
+                            <span class="min-w-0 flex-1 truncate text-[15px] {{ $a->id === $me->id ? 'font-semibold text-white' : 'text-white/80' }}">{{ $a->fullName() }}</span>
+                            @if ($a->id === $me->id)
+                                <span class="chip shrink-0 bg-accent/15 px-2.5 py-1 text-[12px] text-accent-light">ที่นั่งของคุณ</span>
+                            @elseif ($a->hasConfirmed())
+                                <span class="chip shrink-0 bg-emerald-400/15 px-2.5 py-1 text-[12px] text-emerald-200">ยืนยันแล้ว</span>
+                            @else
+                                <span class="chip shrink-0 bg-white/10 px-2.5 py-1 text-[12px] text-white/60">รอยืนยัน</span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <div class="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6">
+        @if (! $this->usable())
+            <div class="card p-6 text-center">
+                <p class="font-display text-[18px] font-bold text-ink">ลิงก์นี้ใช้ไม่ได้แล้ว</p>
+                <p class="mt-1 text-[14.5px] text-muted">ใบสมัครอาจถูกยกเลิก หมดเวลาชำระ หรือที่นั่งนี้ถูกยืนยันด้วยบัญชีอื่นแล้ว ติดต่อ {{ $by }} หรือทีมงาน</p>
+            </div>
+        @else
+            @if ($error)
+                <div class="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[14.5px] text-red-800" role="alert">@svg('lucide-circle-alert', 'mt-0.5 h-5 w-5 shrink-0') <span>{{ $error }}</span></div>
+            @endif
+
+            <div class="flex items-start gap-3 rounded-2xl border border-brand/20 bg-brand/5 px-4 py-3 text-[14.5px] text-ink">
+                @svg('lucide-shield-check', 'mt-0.5 h-5 w-5 shrink-0 text-brand-deep')
+                <p>ตรวจข้อมูลที่ {{ $by }} กรอกให้ แก้ให้ตรงกับบัตรประชาชน แล้วยอมรับกติกาด้วยตัวเอง ที่นั่งนี้จะผูกกับบัญชี <span class="font-semibold">{{ auth()->user()->email }}</span> และคุณจะเห็น E-ticket ในบัญชีนี้</p>
+            </div>
+
+            <form wire:submit="confirm" class="space-y-5">
+                <section class="card p-5 sm:p-6">
+                    @include('race.partials.athlete-form', ['prefix' => 'form', 'sizes' => $race->shirtOptions(), 'own' => true])
+                    <div class="mt-5">
+                        @include('race.partials.athlete-photo', ['model' => 'photo', 'upload' => $photo, 'current' => $dropPhoto ? null : $this->athlete->photoUrl(), 'remove' => 'removePhoto'])
+                    </div>
+                </section>
+
+                <section class="card space-y-4 p-5" x-data="{ rules: false, waiver: false }">
+                    <div>
+                        <label class="flex cursor-pointer items-start gap-3 text-[14.5px] leading-relaxed text-ink">
+                            <input type="checkbox" wire:model="acceptRules" class="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-brand-deep focus:ring-brand-deep/30">
+                            <span>ฉันอ่านและยอมรับ<button type="button" @click="rules = ! rules" class="font-semibold text-brand-deep underline">กติกาการแข่งขัน (ฉบับที่ {{ $race->rules_version }})</button></span>
+                        </label>
+                        @error('acceptRules') <p class="field-error">{{ $message }}</p> @enderror
+                        <div x-show="rules" x-cloak class="mt-3 max-h-80 overflow-y-auto rounded-2xl bg-mist/60 p-4"><div class="race-prose text-[14px]">{!! $race->rulesHtml() !!}</div></div>
+                    </div>
+                    <div>
+                        <label class="flex cursor-pointer items-start gap-3 text-[14.5px] leading-relaxed text-ink">
+                            <input type="checkbox" wire:model="acceptWaiver" class="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-brand-deep focus:ring-brand-deep/30">
+                            <span>ฉันรับรอง<button type="button" @click="waiver = ! waiver" class="font-semibold text-brand-deep underline">สุขภาพและรับทราบความเสี่ยง</button>ของการแข่งขัน</span>
+                        </label>
+                        @error('acceptWaiver') <p class="field-error">{{ $message }}</p> @enderror
+                        <div x-show="waiver" x-cloak class="mt-3 max-h-72 overflow-y-auto rounded-2xl bg-mist/60 p-4"><div class="race-prose text-[14px]">{!! $race->waiverHtml() !!}</div></div>
+                    </div>
+                </section>
+
+                <div class="flex justify-end">
+                    <button type="submit" class="race-cta" wire:loading.attr="disabled">
+                        <span wire:loading.remove wire:target="confirm">ยืนยันการลงแข่ง</span>
+                        <span wire:loading wire:target="confirm">กำลังบันทึก…</span>
+                    </button>
+                </div>
+            </form>
+        @endif
+    </div>
+</div>

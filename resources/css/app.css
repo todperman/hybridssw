@@ -1149,3 +1149,198 @@
 .policy-prose li { margin: .3rem 0; }
 .policy-prose strong { color: #00334a; }
 .policy-prose a { color: #007595; text-decoration: underline; }
+
+/* ---------- งานแข่ง Srisawan Hybrid Race ----------
+   โทนเข้มกว่าหน้ายิม ให้ดูเป็นอีเวนต์: พื้นน้ำเงินเกือบดำ ตัวหนังสือใหญ่ ปุ่มทองทึบ
+   ยังใช้ฟอนต์และสีชุดเดียวกับแบรนด์ */
+.race-night {
+    background-color: #041c28;
+    background-image:
+        radial-gradient(90% 60% at 15% -10%, rgba(43, 187, 215, .28) 0%, rgba(43, 187, 215, 0) 60%),
+        radial-gradient(60% 50% at 95% 0%, rgba(255, 215, 88, .14) 0%, rgba(255, 215, 88, 0) 70%),
+        linear-gradient(180deg, #06283a 0%, #041c28 60%, #03141d 100%);
+}
+
+.race-photo-fade {
+    background-image: linear-gradient(180deg, rgba(4, 28, 40, .55) 0%, rgba(4, 28, 40, .78) 55%, #041c28 100%),
+        linear-gradient(90deg, rgba(4, 28, 40, .85) 0%, rgba(4, 28, 40, .2) 70%);
+}
+
+.race-wordmark {
+    font-family: "Plus Jakarta Sans", "IBM Plex Sans Thai", sans-serif;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: .92;
+    text-transform: uppercase;
+}
+
+.race-stroke {
+    color: transparent;
+    -webkit-text-stroke: 1.5px rgba(255, 255, 255, .85);
+}
+
+.race-cta {
+    display: inline-flex;
+    min-height: 52px;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    border-radius: 9999px;
+    background: #ffd758;
+    padding: 0 1.75rem;
+    font-weight: 700;
+    font-size: 16px;
+    color: #1c2f3a;
+    box-shadow: 0 10px 30px -12px rgba(255, 215, 88, .7);
+    transition: transform .2s cubic-bezier(.16, 1, .3, 1), background-color .2s;
+}
+
+.race-cta:hover { background: #ffe27f; transform: translateY(-1px); }
+.race-cta:active { transform: translateY(0); }
+.race-cta[disabled], .race-cta.is-disabled { background: #d6dcde; color: #5b676c; box-shadow: none; cursor: not-allowed; transform: none; }
+
+.race-ghost {
+    display: inline-flex;
+    min-height: 52px;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, .28);
+    background: rgba(255, 255, 255, .06);
+    padding: 0 1.5rem;
+    font-weight: 600;
+    font-size: 15px;
+    color: #fff;
+    transition: background-color .2s, border-color .2s;
+}
+
+.race-ghost:hover { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .45); }
+
+.race-kicker {
+    font-family: "Plus Jakarta Sans", "IBM Plex Sans Thai", sans-serif;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+}
+
+.race-tile {
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, .1);
+    background: rgba(255, 255, 255, .04);
+}
+
+/* ภาพส่วนหัวสลับกันแบบค่อย ๆ จาง และซูมช้า ๆ (Ken Burns)
+   ก่อน Alpine ทำงานให้เห็นรูปแรกไว้เลย รูปที่ออกจะรีเซ็ตการซูมหลังจางหายแล้ว จะได้ไม่เห็นภาพถอยกลับ */
+.race-slide {
+    opacity: 0;
+    transform: scale(1.02);
+    transition: opacity 1.4s ease, transform 0s linear 1.4s;
+    will-change: opacity, transform;
+}
+.race-slide.is-active {
+    opacity: 1;
+    transform: scale(1.1);
+    transition: opacity 1.4s ease, transform 9s linear;
+}
+.race-slides:not(.is-live) .race-slide:first-child { opacity: 1; }
+
+.race-seg > span { display: block; height: 100%; width: 0; border-radius: inherit; background: #ffd758; }
+.race-seg.is-active > span { animation: race-seg 6.5s linear forwards; }
+.race-seg.is-done > span { width: 100%; background: rgba(255, 255, 255, .55); }
+@keyframes race-seg { from { width: 0; } to { width: 100%; } }
+
+/* เงาทับรูปส่วนหัว: ซ้ายเข้มให้อ่านตัวหนังสือ ล่างจางลงไปเป็นสีพื้นของแถบตัวเลข บนเข้มนิดให้เห็นเมนู */
+.race-hero-shade {
+    background:
+        radial-gradient(70% 60% at 0% 0%, rgba(43, 187, 215, .22) 0%, rgba(43, 187, 215, 0) 60%),
+        linear-gradient(180deg, rgba(3, 20, 29, .6) 0%, rgba(3, 20, 29, 0) 24%, rgba(3, 20, 29, 0) 58%, rgba(4, 28, 40, .9) 92%, #041c28 100%),
+        linear-gradient(90deg, rgba(4, 28, 40, .94) 0%, rgba(4, 28, 40, .74) 34%, rgba(4, 28, 40, .2) 70%, rgba(4, 28, 40, .08) 100%);
+}
+@media (max-width: 1023px) {
+    .race-hero-shade {
+        background:
+            radial-gradient(90% 50% at 0% 0%, rgba(43, 187, 215, .2) 0%, rgba(43, 187, 215, 0) 60%),
+            linear-gradient(180deg, rgba(3, 20, 29, .62) 0%, rgba(4, 28, 40, .42) 32%, rgba(4, 28, 40, .86) 68%, #041c28 100%);
+    }
+}
+
+/* แถบภาพเต็มจอกลางหน้า และกล่องปิดท้าย */
+.race-band-shade {
+    background:
+        linear-gradient(90deg, rgba(4, 28, 40, .93) 0%, rgba(4, 28, 40, .7) 38%, rgba(4, 28, 40, .15) 75%, rgba(4, 28, 40, .3) 100%),
+        linear-gradient(180deg, rgba(4, 28, 40, .35) 0%, rgba(4, 28, 40, 0) 30%, rgba(4, 28, 40, 0) 70%, rgba(4, 28, 40, .5) 100%);
+}
+@media (max-width: 767px) {
+    .race-band-shade { background: linear-gradient(180deg, rgba(4, 28, 40, .55) 0%, rgba(4, 28, 40, .8) 55%, rgba(4, 28, 40, .94) 100%); }
+}
+
+/* แถบกลางหน้า: รูปชิดขวา 68% ฝั่งซ้ายเป็นพื้นทึบให้ตัวหนังสือใหญ่ไม่ทับคนในรูป */
+.race-band-split {
+    background:
+        radial-gradient(60% 80% at 0% 100%, rgba(43, 187, 215, .18) 0%, rgba(43, 187, 215, 0) 60%),
+        linear-gradient(90deg, #041c28 0%, #041c28 32%, rgba(4, 28, 40, .55) 46%, rgba(4, 28, 40, .08) 68%, rgba(4, 28, 40, .22) 100%);
+}
+@media (max-width: 767px) {
+    .race-band-split { background: linear-gradient(180deg, rgba(4, 28, 40, .5) 0%, rgba(4, 28, 40, .8) 55%, rgba(4, 28, 40, .95) 100%); }
+}
+
+.race-photo {
+    position: relative;
+    overflow: hidden;
+    border-radius: 24px;
+    background: #041c28;
+    box-shadow: 0 24px 48px -28px rgba(4, 28, 40, .55);
+}
+.race-photo img { transition: transform .9s cubic-bezier(.16, 1, .3, 1); }
+.race-photo:hover img { transform: scale(1.04); }
+
+.race-outline {
+    color: transparent;
+    -webkit-text-stroke: 1.5px rgba(255, 215, 88, .95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .race-slide, .race-slide.is-active { transform: none; transition: opacity .2s ease; }
+    .race-seg.is-active > span { animation: none; width: 100%; }
+    .race-photo:hover img { transform: none; }
+}
+
+.race-prose { color: #1c2f3a; font-size: 15px; line-height: 1.85; }
+.race-prose h2 { margin-top: 2rem; margin-bottom: .6rem; font-family: "Plus Jakarta Sans", "IBM Plex Sans Thai", sans-serif; font-size: 19px; font-weight: 800; color: #00334a; }
+.race-prose h2:first-child { margin-top: 0; }
+.race-prose h3 { margin-top: 1.25rem; font-weight: 700; color: #00334a; }
+.race-prose p { margin: .55rem 0; }
+.race-prose ul, .race-prose ol { margin: .55rem 0; padding-inline-start: 1.3rem; }
+.race-prose ul { list-style: disc; }
+.race-prose ol { list-style: decimal; }
+.race-prose li { margin: .35rem 0; }
+.race-prose li::marker { color: #218dae; }
+.race-prose strong { color: #00334a; }
+.race-prose a { color: #007595; text-decoration: underline; }
+
+.race-ticket {
+    position: relative;
+    border-radius: 28px;
+    background: #041c28;
+    color: #fff;
+    overflow: hidden;
+}
+
+.race-ticket-cut {
+    position: absolute;
+    left: -14px;
+    right: -14px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+}
+
+.race-ticket-cut::before, .race-ticket-cut::after {
+    content: '';
+    width: 28px;
+    height: 28px;
+    border-radius: 9999px;
+    background: #f3f6f8;
+}

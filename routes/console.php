@@ -16,3 +16,8 @@ Schedule::command('payments:sync-omise')
     ->everyTwoMinutes()
     ->withoutOverlapping()
     ->when(fn () => config('gym.payments.driver') === 'omise');
+
+// ใบสมัครงานแข่งที่เลยเวลาชำระ (การนับที่ว่างไม่รอ job นี้ ใบที่หมดเวลาไม่ถูกนับอยู่แล้ว)
+Schedule::command('races:expire-holds')
+    ->everyMinute()
+    ->withoutOverlapping();

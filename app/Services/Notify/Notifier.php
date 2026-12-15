@@ -49,23 +49,55 @@ class Notifier
      */
     public function copyToAdmin(GymNotice $notice, Collection $recipients, array $context = []): void
     {
+        if ($recipients->contains(fn (User $u) => DemoData::isDemoEmail($u->email))) {
+            return;
+        }
+
+        $this->sendAdminCopy(
+            $notice,
+            $recipients->map(fn (User $u) => $u->displayName())->all(),
+            $recipients->pluck('email')->all(),
+            $context,
+        );
+    }
+
+    /**
+     * ส่งถึงอีเมลที่ยังไม่มีบัญชีในระบบ (เช่น ผู้แข่งที่ถูกสมัครให้) พร้อมสำเนาผู้ดูแลหนึ่งฉบับ
+     *
+     * @param  array<string, mixed>  $context
+     */
+    public function mailTo(GymNotice $notice, string $email, ?string $name = null, bool $copyAdmin = true, array $context = []): void
+    {
+        try {
+            Notification::route('mail', $email)->notify($notice);
+        } catch (\Throwable $e) {
+            Log::warning('ส่งอีเมลไม่สำเร็จ', $context + ['title' => $notice->title, 'error' => $e->getMessage()]);
+        }
+
+        if ($copyAdmin && ! DemoData::isDemoEmail($email)) {
+            $this->sendAdminCopy($notice, [trim(($name ?? '').' ('.$email.')')], [$email], $context);
+        }
+    }
+
+    /**
+     * @param  array<int, string>  $names  ชื่อผู้รับต้นฉบับ แสดงในสำเนา
+     * @param  array<int, string|null>  $emails  ข้ามเมื่ออีเมลผู้ดูแลเป็นผู้รับโดยตรงอยู่แล้ว
+     * @param  array<string, mixed>  $context
+     */
+    protected function sendAdminCopy(GymNotice $notice, array $names, array $emails, array $context = []): void
+    {
         $email = self::adminEmail();
 
         if ($email === null || ! config('gym.notifications.mail', true)) {
             return;
         }
 
-        if ($recipients->contains(fn (User $u) => strcasecmp((string) $u->email, $email) === 0)) {
-            return;
-        }
-
-        if ($recipients->contains(fn (User $u) => DemoData::isDemoEmail($u->email))) {
+        if (collect($emails)->contains(fn ($e) => strcasecmp((string) $e, $email) === 0)) {
             return;
         }
 
         try {
-            Notification::route('mail', $email)
-                ->notify($notice->asAdminCopy($recipients->map(fn (User $u) => $u->displayName())->all()));
+            Notification::route('mail', $email)->notify($notice->asAdminCopy($names));
         } catch (\Throwable $e) {
             Log::warning('ส่งสำเนาถึงผู้ดูแลไม่สำเร็จ', $context + ['title' => $notice->title, 'error' => $e->getMessage()]);
         }

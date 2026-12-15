@@ -60,9 +60,10 @@ class AuthenticationTest extends TestCase
 
         $this->actingAs($user);
 
-        $response = $this->get('/dashboard');
+        // บัญชีที่ไม่มีโปรไฟล์ยิม (เช่น สมัครมาเพื่อแข่ง) ไปหน้างานแข่งของตัวเองแทนหน้าว่างของ Breeze
+        $this->get('/dashboard')->assertRedirect(route('race.my'));
 
-        $response
+        $this->get('/profile')
             ->assertOk()
             ->assertSeeVolt('layout.navigation');
     }

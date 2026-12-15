@@ -11,8 +11,11 @@ use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Reservation;
 use App\Models\User;
+use App\Services\Payments\Omise\OmiseClient;
+use App\Services\Races\RacePaymentService;
 use App\Services\Reservations\ReservationLocker;
 use App\Services\Reservations\ReservationNotifier;
+use App\Services\TrainerEarningService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -102,7 +105,7 @@ class PaymentService
         });
 
         $reservation->refresh();
-        app(\App\Services\TrainerEarningService::class)->sync($reservation);
+        app(TrainerEarningService::class)->sync($reservation);
 
         AuditLog::record('reservation.payment_recorded', $reservation, null, [
             'payment_id' => $payment->id,
@@ -306,6 +309,13 @@ class PaymentService
     {
         $charge = app(OmiseGateway::class)->fetchCharge($chargeId);
 
+        // ค่าสมัครงานแข่งใช้บัญชี Omise และ webhook ตัวเดียวกัน แต่บันทึกแยกที่ race_payments
+        if (RacePaymentService::owns($chargeId, $charge)) {
+            app(RacePaymentService::class)->syncCharge($chargeId, $charge);
+
+            return;
+        }
+
         $payment = Payment::where('provider', Payment::PROVIDER_OMISE)->where('provider_charge_id', $chargeId)->first();
         $reference = data_get($charge, 'metadata.reservation');
         $reservation = $payment?->reservation ?? ($reference ? Reservation::where('reference', $reference)->first() : null);
@@ -353,7 +363,7 @@ class PaymentService
             return;
         }
 
-        $remote = app(\App\Services\Payments\Omise\OmiseClient::class)->retrieveRefund($chargeId, $refundId);
+        $remote = app(OmiseClient::class)->retrieveRefund($chargeId, $refundId);
 
         if (($remote['charge'] ?? null) === $chargeId) {
             $this->settleRefund($refund, RefundStatus::Succeeded, null, null, $refundId);

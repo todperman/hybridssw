@@ -4,7 +4,9 @@ namespace App\Console\Commands;
 
 use App\Enums\PaymentStatus;
 use App\Models\Payment;
+use App\Models\RacePayment;
 use App\Services\Payments\PaymentService;
+use App\Services\Races\RacePaymentService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -46,6 +48,31 @@ class SyncOmisePaymentsCommand extends Command
                 $synced++;
             } catch (\Throwable $e) {
                 Log::warning('กระทบยอด Omise ไม่สำเร็จ', ['charge' => $payment->provider_charge_id, 'error' => $e->getMessage()]);
+            }
+        }
+
+        // ค่าสมัครงานแข่ง: ถามผลของรายการที่ค้างแบบเดียวกัน
+        $racePending = RacePayment::query()
+            ->where('provider', Payment::PROVIDER_OMISE)
+            ->where('status', PaymentStatus::Pending->value)
+            ->where('created_at', '>=', $since)
+            ->orderBy('id')
+            ->get();
+
+        foreach ($racePending as $payment) {
+            if (! $payment->provider_charge_id) {
+                if ($payment->created_at->lt(now()->subMinutes(10))) {
+                    $payment->update(['status' => PaymentStatus::Failed, 'failure_message' => 'ไม่ได้รับผลจากระบบชำระเงิน']);
+                }
+
+                continue;
+            }
+
+            try {
+                app(RacePaymentService::class)->syncCharge($payment->provider_charge_id);
+                $synced++;
+            } catch (\Throwable $e) {
+                Log::warning('กระทบยอด Omise ของงานแข่งไม่สำเร็จ', ['charge' => $payment->provider_charge_id, 'error' => $e->getMessage()]);
             }
         }
 

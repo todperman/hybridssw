@@ -409,3 +409,108 @@ a {
 .panel-item {
     border-left: 4px solid #007595;
 }
+
+/* ---------- อีเมลงานแข่ง (resources/views/mail/race-notice.blade.php) ---------- */
+
+.race-kicker {
+    color: #007595;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .12em;
+    margin: 0 0 6px;
+    text-transform: uppercase;
+}
+
+.race-progress {
+    margin: 22px 0 26px;
+}
+
+.race-step {
+    padding: 0 4px;
+    width: 25%;
+}
+
+.race-step-dot {
+    border-radius: 999px;
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 700;
+    height: 28px;
+    line-height: 28px;
+    text-align: center;
+    width: 28px;
+}
+
+.race-step-done .race-step-dot {
+    background-color: #007595;
+    color: #ffffff;
+}
+
+.race-step-now .race-step-dot {
+    background-color: #ffd758;
+    color: #00334a;
+}
+
+.race-step-todo .race-step-dot {
+    background-color: #e3e9ec;
+    color: #5b676c;
+}
+
+.race-step-label {
+    color: #5b676c;
+    display: inline-block;
+    font-size: 12px;
+    line-height: 1.35;
+    margin-top: 6px;
+}
+
+.race-step-done .race-step-label,
+.race-step-now .race-step-label {
+    color: #00334a;
+    font-weight: 700;
+}
+
+.race-details {
+    border: 1px solid #e3e9ec;
+    border-collapse: separate;
+    border-radius: 12px;
+    margin: 26px 0 22px;
+}
+
+.race-details-label,
+.race-details-value {
+    border-bottom: 1px solid #eef2f4;
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 10px 14px;
+}
+
+.race-details-label {
+    color: #5b676c;
+    font-weight: 500;
+    width: 34%;
+}
+
+.race-details-value {
+    color: #1c2f3a;
+    font-weight: 600;
+}
+
+.race-next-title {
+    color: #00334a;
+    font-weight: 700;
+    margin: 0 0 4px;
+}
+
+.race-next li {
+    color: #1c2f3a;
+    font-size: 14px;
+    line-height: 1.7;
+    margin-bottom: 4px;
+}
+
+.race-help {
+    color: #5b676c;
+    font-size: 13px;
+    margin-top: 22px;
+}

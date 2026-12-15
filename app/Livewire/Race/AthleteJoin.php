@@ -1,0 +1,129 @@
+<?php
+
+namespace App\Livewire\Race;
+
+use App\Exceptions\RaceException;
+use App\Models\RaceAthlete;
+use App\Services\Races\RaceRegistrationService;
+use App\Support\RaceAthleteForm;
+use App\Support\RaceAthletePhoto;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
+use Livewire\Component;
+use Livewire\WithFileUploads;
+
+/**
+ * ผู้แข่งที่มีคนสมัครให้ (คู่ เพื่อน ลูก) เปิดลิงก์จากอีเมล: ผูกบัญชีของตัวเองกับที่นั่งนี้
+ * ตรวจข้อมูลที่ผู้สมัครกรอกให้ และยอมรับกติกาด้วยตนเอง
+ * ลิงก์เป็นความลับเฉพาะผู้แข่งคนนั้น ต้องล็อกอินก่อน (ยังไม่มีบัญชีสร้างได้จากหน้าเข้าสู่ระบบ)
+ */
+class AthleteJoin extends Component
+{
+    use WithFileUploads;
+
+    public string $token;
+
+    public array $form = [];
+
+    /** รูปโปรไฟล์ที่ผู้แข่งเลือกเอง (ไม่บังคับ) */
+    public $photo = null;
+
+    public bool $dropPhoto = false;
+
+    public function updatedPhoto(): void
+    {
+        $this->validate(['photo' => RaceAthletePhoto::rules()], RaceAthletePhoto::messages('photo'));
+        $this->dropPhoto = false;
+    }
+
+    public function removePhoto(): void
+    {
+        $this->photo = null;
+        $this->dropPhoto = true;
+        $this->resetValidation('photo');
+    }
+
+    public bool $acceptRules = false;
+
+    public bool $acceptWaiver = false;
+
+    public ?string $error = null;
+
+    public function mount(string $token): void
+    {
+        $this->token = $token;
+        $athlete = $this->athlete;
+
+        if ($athlete->user_id === Auth::id() && $athlete->accepted_at) {
+            $this->redirectRoute('race.entry', $athlete->entry->reference);
+
+            return;
+        }
+
+        $this->form = RaceAthleteForm::fromAthlete($athlete);
+    }
+
+    #[Computed]
+    public function athlete(): RaceAthlete
+    {
+        return RaceAthlete::where('claim_token', $this->token)
+            ->with('entry.race', 'entry.category', 'entry.athletes', 'entry.user')
+            ->firstOrFail();
+    }
+
+    /** ใบยังถือที่อยู่ และที่นั่งนี้ยังไม่ถูกบัญชีอื่นยืนยัน */
+    public function usable(): bool
+    {
+        $a = $this->athlete;
+
+        return $a->entry->holdsPlace() && ($a->user_id === null || $a->user_id === Auth::id());
+    }
+
+    public function confirm(RaceRegistrationService $races): void
+    {
+        $this->error = null;
+
+        $this->validate(['acceptRules' => ['accepted'], 'acceptWaiver' => ['accepted']], [
+            'acceptRules.accepted' => 'กรุณาอ่านและยอมรับกติกาการแข่งขัน',
+            'acceptWaiver.accepted' => 'กรุณายืนยันการรับรองสุขภาพและความเสี่ยง',
+        ]);
+        $this->validate(RaceAthleteForm::rules('form', $this->athlete->entry->race->shirtOptions(), $this->form)
+            + ['photo' => RaceAthletePhoto::rules()], RaceAthletePhoto::messages('photo'), RaceAthleteForm::names('form'));
+
+        $data = array_merge($this->form, ['birth_date' => RaceAthleteForm::birthDate($this->form)]);
+        $oldPhoto = $this->athlete->photo;
+        $newPhoto = null;
+
+        try {
+            if ($this->photo) {
+                $data['photo'] = $newPhoto = RaceAthletePhoto::store($this->photo, $this->athlete->entry->race_id);
+            } elseif ($this->dropPhoto) {
+                $data['photo'] = null;
+            }
+
+            $races->claim($this->athlete, Auth::user(), $data);
+
+            if ($oldPhoto && $oldPhoto !== $this->athlete->fresh()->photo) {
+                RaceAthletePhoto::delete($oldPhoto);
+            }
+        } catch (RaceException|\RuntimeException $e) {
+            RaceAthletePhoto::delete($newPhoto);
+            $this->error = $e->getMessage();
+            $this->js('window.scrollTo({ top: 0, behavior: "smooth" })');
+
+            return;
+        }
+
+        session()->flash('race_success', 'ยืนยันเรียบร้อย ที่นั่งนี้ผูกกับบัญชีของคุณแล้ว');
+        $this->redirectRoute('race.entry', $this->athlete->entry->reference);
+    }
+
+    public function render()
+    {
+        return view('livewire.race.athlete-join')->layout('layouts.race', [
+            'race' => $this->athlete->entry->race,
+            'title' => 'ยืนยันการลงแข่ง',
+            'noindex' => true,
+        ]);
+    }
+}

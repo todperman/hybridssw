@@ -26,10 +26,16 @@ new class extends Component
             'heading' => 'พร้อมเทรน',
             'headingAccent' => 'อีกครั้งแล้วใช่ไหม',
             'lead' => 'เข้าสู่ระบบเพื่อจองยิม ดูการจองของคุณ หรือจัดการงานสำหรับ Trainer',
-            'altHref' => \App\Support\RegistrationRules::publicRegistrationOpen() ? route('register') : route('trainer.register'),
+            'altHref' => $this->fromRace() ? route('race.signup') : (\App\Support\RegistrationRules::publicRegistrationOpen() ? route('register') : route('trainer.register')),
             'altLabel' => 'ยังไม่มีบัญชี',
-            'altCta' => \App\Support\RegistrationRules::publicRegistrationOpen() ? 'สมัครสมาชิก' : 'สมัครเทรนเนอร์',
+            'altCta' => $this->fromRace() ? 'สร้างบัญชีนักกีฬา' : (\App\Support\RegistrationRules::publicRegistrationOpen() ? 'สมัครสมาชิก' : 'สมัครเทรนเนอร์'),
         ];
+    }
+
+    /** มาจากหน้างานแข่ง (สมัครแข่ง/ลิงก์ชวนคู่) คนที่ยังไม่มีบัญชีควรไปหน้าสร้างบัญชีนักกีฬา ไม่ใช่หน้าสมัครสมาชิกยิม */
+    public function fromRace(): bool
+    {
+        return str_contains((string) session('url.intended'), '/race/');
     }
 
     public function rendering(\Illuminate\View\View $view): void

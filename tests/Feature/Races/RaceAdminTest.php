@@ -1,0 +1,194 @@
+<?php
+
+namespace Tests\Feature\Races;
+
+use App\Enums\RaceEntryStatus;
+use App\Enums\RaceStatus;
+use App\Enums\UserRole;
+use App\Filament\Resources\RaceEntries\Pages\ListRaceEntries;
+use App\Filament\Resources\RaceEntries\Pages\ViewRaceEntry;
+use App\Filament\Resources\Races\Pages\CreateRace;
+use App\Filament\Resources\Races\Pages\EditRace;
+use App\Filament\Resources\Races\Pages\ListRaces;
+use App\Models\Race;
+use App\Notifications\RaceNotice;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\BuildsRaces;
+use Tests\Support\BuildsReservations;
+use Tests\TestCase;
+
+/** หลังบ้านงานแข่ง: ตั้งค่างาน สร้างครั้งถัดไป จัดการใบสมัคร และส่งออก */
+class RaceAdminTest extends TestCase
+{
+    use BuildsRaces, BuildsReservations, RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-14 10:00'));
+        Notification::fake();
+    }
+
+    #[Test]
+    public function only_admins_configure_races_but_all_staff_can_work_the_entry_list(): void
+    {
+        $race = $this->makeRace();
+        $entry = $this->enter($this->category($race, 'เดี่ยว ชาย'));
+        $gym = $this->makeGym();
+        $admin = $this->makeAdmin($gym);
+
+        $this->actingAs($admin);
+        $this->get('/admin/races')->assertOk()->assertSee('Srisawan Hybrid Race');
+        $this->get('/admin/races/'.$race->id.'/edit')->assertOk()->assertSee('กติกาและเอกสาร');
+        $this->get('/admin/race-entries')->assertOk()->assertSee($entry->reference);
+        $this->get('/admin/race-entries/'.$entry->id)->assertOk()->assertSee('สมชาย');
+        $this->get('/admin/race-coupons')->assertOk();
+
+        $staff = $this->makeAdmin($gym);
+        $staff->update(['role' => UserRole::Staff]);
+        $this->flushSession();
+        $this->actingAs($staff->fresh());
+        $this->get('/admin/races')->assertForbidden();
+        $this->get('/admin/race-coupons')->assertForbidden();
+        $this->get('/admin/race-entries')->assertOk();
+
+        // นักกีฬาเข้าหลังบ้านไม่ได้
+        $this->flushSession();
+        $this->actingAs($entry->user)->get('/admin/race-entries')->assertForbidden();
+    }
+
+    #[Test]
+    public function a_new_race_starts_from_the_default_rules_and_single_and_double_categories(): void
+    {
+        $this->actingAs($this->makeAdmin($this->makeGym()));
+
+        Livewire::test(CreateRace::class)
+            ->assertSchemaStateSet(['edition' => 1, 'slug' => 'hybrid-race-1', 'min_age' => 16])
+            ->fillForm(['event_starts_at' => '2027-02-20 07:30'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $race = Race::firstOrFail();
+        $this->assertSame(RaceStatus::Draft, $race->status);
+        $this->assertStringContainsString('{min_age}', $race->rules);
+        $this->assertSame(['เดี่ยว ชาย', 'เดี่ยว หญิง', 'คู่ ชาย', 'คู่ หญิง', 'คู่ ผสม', 'เดี่ยว เด็ก', 'คู่ เด็ก'], $race->categories->pluck('name')->all());
+        $this->assertSame([1, 1, 2, 2, 2, 1, 2], $race->categories->pluck('team_size')->all());
+        // ยอดต่อใบ: เดี่ยว 490 คู่คนละ 390 (ทีม 780) เด็กฟรี แสดงราคาเต็ม 390 ต่อคน
+        $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
+        $this->assertSame([null, null, null, null, null, '390.00', '780.00'], $race->categories->pluck('list_price')->all());
+        $this->assertSame([true, true, true, true, true, false, false], $race->categories->pluck('awards_prizes')->all());
+        $this->assertSame([1 => 2000.0, 2 => 1500.0, 3 => 1000.0], $race->prizeList());
+        $this->assertSame(300, $race->capacity);
+        $this->assertSame(1, $race->name_change_limit);
+        $this->assertFalse($race->show_faqs);
+        $this->assertSame('สนามกีฬากลางจังหวัดนครสวรรค์', $race->venue_name);
+        $this->assertSame([], $race->schedule);
+        $this->assertSame('โรงพยาบาลศรีสวรรค์ นครสวรรค์', $race->sponsors[0]['name']);
+        $this->assertTrue($this->category($race, 'คู่ เด็ก')->requiresGuardian());
+        $this->assertSame('อายุ 10–15 ปี', $this->category($race, 'เดี่ยว เด็ก')->ageLabel());
+        $this->assertCount(8, $race->stationList());
+        $this->assertSame('4', $race->totalRunKm(), 'วิ่งช่วงละ 500 ม. × 8 สถานี');
+        $this->assertFalse($race->givesShirt(), 'ครั้งนี้ไม่มีเสื้อที่ระลึก');
+    }
+
+    #[Test]
+    public function editing_the_rules_starts_a_new_version(): void
+    {
+        $race = $this->makeRace();
+        $this->actingAs($this->makeAdmin($this->makeGym()));
+
+        Livewire::test(EditRace::class, ['record' => $race->id])
+            ->fillForm(['rules' => $race->rules."\n\n## เพิ่มเติม\n\nห้ามใช้หูฟัง"])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(2, $race->fresh()->rules_version);
+    }
+
+    #[Test]
+    public function the_next_edition_copies_categories_prices_and_images_as_a_new_draft(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('races/hero.jpg', 'img');
+        $race = $this->makeRace(['hero_image' => 'races/hero.jpg', 'registration_closes_at' => '2027-02-10 23:59']);
+        $single = $this->category($race, 'เดี่ยว ชาย');
+        $single->update(['price' => 1700, 'price_tiers' => [['label' => 'Early Bird', 'price' => 1400, 'until' => '2027-01-20 23:59', 'quota' => 5]]]);
+        $this->enter($single);
+        $this->actingAs($this->makeAdmin($this->makeGym()));
+
+        Livewire::test(ListRaces::class)
+            ->callTableAction('nextEdition', $race, ['event_starts_at' => '2027-08-21 07:30', 'slug' => 'hybrid-race-2'])
+            ->assertHasNoTableActionErrors();
+
+        $next = Race::where('edition', 2)->firstOrFail();
+        $this->assertSame('hybrid-race-2', $next->slug);
+        $this->assertSame(RaceStatus::Draft, $next->status);
+        $this->assertNull($next->registration_opens_at, 'วันรับสมัครต้องตั้งใหม่');
+        $this->assertSame(1, $next->rules_version);
+        $this->assertSame(0, $next->entries()->count());
+        $this->assertNotSame('races/hero.jpg', $next->hero_image);
+        Storage::disk('public')->assertExists($next->hero_image);
+
+        $copy = $this->category($next, 'เดี่ยว ชาย');
+        $this->assertSame('1700.00', $copy->price);
+        // วันแข่งเลื่อนไป 182 วัน ขั้นราคาเลื่อนตาม
+        $this->assertSame('2027-07-21 23:59:00', $copy->price_tiers[0]['until']);
+        $this->assertSame(7, $next->categories()->count());
+    }
+
+    #[Test]
+    public function admins_record_a_transfer_check_in_and_cancel_from_the_entry_page(): void
+    {
+        $race = $this->makeRace();
+        $entry = $this->enter($this->category($race, 'เดี่ยว ชาย'));
+        $admin = $this->makeAdmin($this->makeGym());
+        $this->actingAs($admin);
+
+        Livewire::test(ViewRaceEntry::class, ['record' => $entry->id])
+            ->callAction('recordPayment', ['amount' => '490', 'note' => 'สลิป'])
+            ->assertHasNoActionErrors()
+            ->assertNotified('ยืนยันใบสมัครแล้ว');
+
+        $this->assertSame(RaceEntryStatus::Confirmed, $entry->fresh()->status);
+        Notification::assertSentTo($entry->user, RaceNotice::class);
+
+        Livewire::test(ViewRaceEntry::class, ['record' => $entry->id])
+            ->callAction('setBib', ['bib' => '101'])
+            ->callAction('checkIn');
+
+        $this->assertSame('101', $entry->fresh()->bib);
+        $this->assertNotNull($entry->fresh()->checked_in_at);
+
+        Livewire::test(ViewRaceEntry::class, ['record' => $entry->id])
+            ->callAction('refund', ['reason' => 'ผู้แข่งบาดเจ็บ', 'cancel' => true])
+            ->assertNotified('คืนเงินแล้ว');
+
+        $entry->refresh();
+        $this->assertSame(RaceEntryStatus::Cancelled, $entry->status);
+        $this->assertTrue($entry->paidPayment()->isRefunded());
+    }
+
+    #[Test]
+    public function the_export_lists_every_athlete_with_emergency_contacts(): void
+    {
+        $race = $this->makeRace();
+        $this->enter($this->category($race, 'คู่ ผสม'), partner: ['first_name' => 'มิ้นท์', 'email' => 'mint@example.test']);
+        $this->actingAs($this->makeAdmin($this->makeGym()));
+
+        $page = Livewire::test(ListRaceEntries::class)->callAction('export');
+        $page->assertFileDownloaded('race-entries-20261214-100000.csv');
+
+        $csv = base64_decode(data_get($page->effects, 'download.content'));
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv, 'มี BOM ให้ Excel อ่านภาษาไทยได้');
+        $this->assertStringContainsString('มิ้นท์', $csv);
+        $this->assertStringContainsString('mint@example.test', $csv);
+        $this->assertStringContainsString('089-876-5432', $csv);
+        $this->assertSame(3, substr_count(trim($csv), "\n") + 1, 'หัวตาราง + ผู้แข่ง 2 คน');
+    }
+}
