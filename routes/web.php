@@ -6,6 +6,7 @@ use App\Http\Controllers\OmiseReturnController;
 use App\Http\Controllers\OmiseWebhookController;
 use App\Http\Controllers\PayoutStatementController;
 use App\Http\Controllers\PublicPageController;
+use App\Http\Controllers\RaceConsentController;
 use App\Http\Controllers\RaceOmiseReturnController;
 use App\Http\Controllers\RacePageController;
 use App\Http\Middleware\EnsureMemberIsApproved;
@@ -58,6 +59,9 @@ Route::prefix('race')->name('race.')->group(function () {
         Route::get('my', MyEntries::class)->name('my');
         Route::get('entries/{reference}', EntryPage::class)->name('entry');
         Route::get('entries/{reference}/payment-return', RaceOmiseReturnController::class)->name('payment-return');
+        // แบบรับทราบความเสี่ยงที่เซ็นแล้ว หน้าพิมพ์ A4 (ทุกคนในใบ หรือทีละใบ)
+        Route::get('entries/{reference}/consents', [RaceConsentController::class, 'entry'])->name('entry.consents');
+        Route::get('consents/{reference}', [RaceConsentController::class, 'show'])->name('consent');
         Route::get('join/{token}', AthleteJoin::class)->name('athlete');
         // แดชบอร์ดของทีมจัดงาน (เปิดได้เฉพาะบัญชีหลังบ้าน ตรวจใน component)
         Route::get('{slug}/monitor', RaceMonitor::class)->name('monitor');

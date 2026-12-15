@@ -12,6 +12,7 @@ use App\Livewire\Race\RacerSignup;
 use App\Livewire\Race\Registration;
 use App\Models\Payment;
 use App\Models\Race;
+use App\Models\RaceConsent;
 use App\Models\RaceCoupon;
 use App\Models\RaceEntry;
 use App\Models\User;
@@ -80,12 +81,12 @@ class RaceRegistrationTest extends TestCase
             ->assertSee('รายละเอียดเวลาจะแจ้งให้ทราบอีกครั้ง')
             ->assertDontSee('มีคำถาม?')
             ->assertDontSee('#faq', false)
-            // เงินรางวัล ยอดรับรวม สถานที่พร้อมแผนที่ และผู้สนับสนุน
+            // เงินรางวัล สถานที่พร้อมแผนที่ และผู้สนับสนุน (ยอดรับรวมซ่อนไว้หลังบ้าน)
             ->assertSee('เงินรางวัล Overall')
             ->assertSee('฿800')
             ->assertSee('฿300')
             ->assertDontSee('ทุกประเภท ยกเว้น')
-            ->assertSee('รับรวม 280')
+            ->assertDontSee('รับรวม')
             ->assertSee('สนามทดสอบ')
             ->assertSee('maps.google.com/maps?', false)
             ->assertSee('google.com/maps/dir/', false)
@@ -162,12 +163,26 @@ class RaceRegistrationTest extends TestCase
             ->assertSee('5 กม. 28 นาที')
             ->assertSee('490.00')
             ->call('submit')
-            ->assertHasErrors(['acceptRules', 'acceptWaiver'])
-            ->set('acceptRules', true)->set('acceptWaiver', true)
+            // ต้องเลื่อนอ่านกติกาและแบบยินยอมจนจบ ติ๊กยอมรับ พิมพ์ชื่อให้ตรง และเซ็นก่อน
+            ->assertHasErrors(['rulesRead', 'acceptRules', 'consents.0.read', 'consents.0.agree', 'consents.0.signer_name', 'consents.0.signature'])
+            ->set('rulesRead', true)->set('acceptRules', true)
+            ->set('consents.0', $this->consentFor('สมชาย ใจดีมาก'))
+            ->call('submit')
+            ->assertHasErrors(['consents.0.signer_name'])
+            ->set('consents.0', $this->consentFor('สมชาย  ใจดี', overrides: ['signature' => 'data:image/png;base64,'.base64_encode('nope')]))
+            ->call('submit')
+            ->assertHasErrors(['consents.0.signature'])
+            ->set('consents.0.signature', $this->signature())
             ->call('submit');
 
         $entry = RaceEntry::firstOrFail();
         $page->assertRedirect(route('race.entry', $entry->reference));
+        $consent = $entry->captain()->consents()->sole();
+        $this->assertSame('สมชาย ใจดี', $consent->athlete_name);
+        $this->assertFalse($consent->guardian_required);
+        $this->assertStringStartsWith('CF-', $consent->reference);
+        $this->assertSame(64, strlen($consent->document_hash));
+        $this->assertTrue($entry->fresh()->canPayNow());
 
         $this->assertSame(RaceEntryStatus::PendingPayment, $entry->status);
         $this->assertSame('490.00', $entry->amount);
@@ -179,8 +194,11 @@ class RaceRegistrationTest extends TestCase
         $this->assertSame($race->rules_version, $entry->captain()->rules_version);
         $this->assertStringStartsWith('HR1-', $entry->reference);
 
-        // ค้างชำระได้ทีละใบ เปิดหน้าสมัครอีกครั้งจะถูกพาไปชำระใบเดิมก่อน
-        Livewire::actingAs($user)->test(Registration::class, ['slug' => $race->slug])->assertRedirect(route('race.entry', $entry->reference));
+        // เปิดหน้าสมัครอีกครั้งไม่ถูกพาไปหน้าชำระ สมัครใบใหม่ต่อได้ เห็นใบที่ยังรอชำระอยู่ด้านบน
+        Livewire::actingAs($user)->test(Registration::class, ['slug' => $race->slug])
+            ->assertNoRedirect()
+            ->assertSee('คุณมีใบสมัครที่ยังไม่เสร็จ 1 ใบ')
+            ->assertSee($entry->reference);
     }
 
     #[Test]
@@ -272,16 +290,21 @@ class RaceRegistrationTest extends TestCase
     public function the_partner_claims_their_place_through_their_own_link_and_accepts_the_rules(): void
     {
         $race = $this->makeRace();
-        $entry = $this->enter($this->category($race, 'คู่ ผสม'), partner: ['email' => 'mate@example.test', 'first_name' => 'มิ้นท์']);
+        $entry = $this->enter($this->category($race, 'คู่ ผสม'), partner: ['email' => 'mate@example.test', 'first_name' => 'มิ้นท์'], sign: false);
         $seat = $entry->partner();
         $link = $seat->claimUrl();
+
+        // คู่ยังไม่เซ็น ใบจึงยังชำระไม่ได้ กันที่ไว้นานกว่าเวลาชำระปกติระหว่างรอ
+        $this->assertTrue($entry->awaitingConsent());
+        $this->assertFalse($entry->canPayNow());
+        $this->assertTrue($entry->hold_expires_at->eq(now()->addHours(24)));
 
         $this->assertSame(route('race.athlete', $seat->claim_token), $link);
         $this->get($link)->assertRedirect(route('login'));
 
         // ผู้สมัครเองใช้ลิงก์ของคู่ไม่ได้
         Livewire::actingAs($entry->user)->test(AthleteJoin::class, ['token' => $seat->claim_token])
-            ->set('acceptRules', true)->set('acceptWaiver', true)
+            ->set('rulesRead', true)->set('acceptRules', true)->set('consent', $this->consentFor('มิ้นท์ ใจดี'))
             ->call('confirm')
             ->assertSet('error', 'คุณเป็นผู้สมัครของใบนี้ ลิงก์นี้สำหรับ มิ้นท์ ใจดี ให้ส่งลิงก์ให้เขาเปิดเอง');
 
@@ -291,10 +314,19 @@ class RaceRegistrationTest extends TestCase
             ->assertSet('form.first_name', 'มิ้นท์')
             ->assertSet('form.bd_year', 2538)
             ->set('form.shirt_size', 'S')
-            ->set('acceptRules', true)->set('acceptWaiver', true)
+            ->set('acceptRules', true)
+            ->call('confirm')
+            ->assertHasErrors(['rulesRead', 'consent.read', 'consent.agree', 'consent.signature'])
+            ->set('rulesRead', true)->set('consent', $this->consentFor('มิ้นท์ ใจดี'))
             ->call('confirm')
             ->assertHasNoErrors()
             ->assertRedirect(route('race.entry', $entry->reference));
+
+        // คู่เซ็นแล้ว ทั้งใบเซ็นครบ ผู้สมัครชำระได้ เวลาชำระอย่างน้อยเท่าเวลาปกติ
+        $entry->refresh()->load('athletes.consents');
+        $this->assertTrue($entry->consentsComplete());
+        $this->assertTrue($entry->canPayNow());
+        $this->assertSame($mate->id, $seat->fresh()->currentConsent()->signed_by_user_id);
 
         $seat->refresh();
         $this->assertSame($mate->id, $seat->user_id);
@@ -326,7 +358,7 @@ class RaceRegistrationTest extends TestCase
             ->set('athletes.0', array_merge($this->formFor(['first_name' => 'ต้น', 'last_name' => 'กล้า']), ['email' => $user->email]))
             ->call('toConfirm')
             ->assertSet('step', 3)
-            ->set('acceptRules', true)
+            ->set('rulesRead', true)->set('acceptRules', true)
             ->call('submit')
             ->assertSet('error', 'อีเมลของผู้แข่งคนที่ 1 เป็นอีเมลบัญชีของคุณ ถ้าคุณลงแข่งเองให้เลือก "ฉันลงแข่งด้วย"');
 
@@ -341,13 +373,10 @@ class RaceRegistrationTest extends TestCase
         $this->assertNull($seat->accepted_at);
         $this->assertNotNull($seat->claim_token);
 
-        // ค้างชำระได้ทีละใบ
-        $this->assertRaceError('ยังไม่ได้ชำระ', fn () => $this->enter($men, $user));
-
-        // ชำระแล้ว ผู้แข่งได้ลิงก์ยืนยันทางอีเมล และผู้สมัครสมัครให้ตัวเองต่อได้
-        app(RacePaymentService::class)->recordSuccess($friend, Payment::PROVIDER_MANUAL, '490', null, $this->makeAdmin($this->makeGym()));
+        // ผู้แข่งได้ลิงก์มาเซ็นแบบยินยอมทางอีเมลทันที ไม่ต้องรอชำระ
         Notification::assertSentOnDemand(RaceNotice::class, fn ($n, $c, $notifiable) => $notifiable->routes['mail'] === 'ton@example.test');
 
+        // ใบเพื่อนยังไม่เสร็จ ก็สมัครให้ตัวเองต่อได้เลย
         $mine = $this->enter($men, $user);
         $this->assertTrue($mine->registrantRaces());
         $mine->update(['status' => RaceEntryStatus::Confirmed, 'confirmed_at' => now()]);
@@ -380,7 +409,9 @@ class RaceRegistrationTest extends TestCase
             ->assertSee('สมหญิง รักดี')
             ->assertSee('ทีม 2 คน (คนละ ฿390)')
             ->assertSee('780.00')
-            ->set('acceptRules', true)->set('acceptWaiver', true)
+            ->assertSee('เซ็นและส่งลิงก์ให้คู่เซ็น')
+            ->set('rulesRead', true)->set('acceptRules', true)
+            ->set('consents.0', $this->consentFor('สมชาย ใจดี'))
             ->call('submit');
 
         $entry = RaceEntry::firstOrFail();
@@ -421,14 +452,23 @@ class RaceRegistrationTest extends TestCase
             ->call('toConfirm')
             ->assertHasNoErrors()
             ->assertSet('step', 3)
-            ->set('acceptRules', true)->set('acceptWaiver', true)
+            // ผู้ปกครองเซ็นแทนเด็ก ชื่อและเบอร์ผู้ปกครองเติมจากบัญชี
+            ->assertSet('consents.0.guardian_name', 'แม่ น้องฟ้า')
+            ->assertSee('ยืนยันสิทธิ์เข้าร่วมฟรี')
+            ->set('rulesRead', true)->set('acceptRules', true)
             ->call('submit')
-            ->assertHasErrors(['acceptGuardian'])
-            ->set('acceptGuardian', true)
+            ->assertHasErrors(['consents.0.read', 'consents.0.guardian_relationship', 'consents.0.guardian_agree', 'consents.0.guardian_signature'])
+            ->assertHasNoErrors(['consents.0.signature', 'consents.0.agree'])
+            ->set('consents.0', $this->consentFor('ฟ้า ใส', RaceConsent::GUARDIAN, ['guardian_name' => 'แม่ น้องฟ้า']))
             ->call('submit')
             ->assertHasNoErrors();
 
         $entry = RaceEntry::firstOrFail();
+        $consent = $entry->captain()->consents()->sole();
+        $this->assertFalse($consent->athlete_signs);
+        $this->assertNull($consent->signature);
+        $this->assertSame('แม่ น้องฟ้า', $consent->guardian_name);
+        $this->assertStringContainsString('ข้าพเจ้า แม่ น้องฟ้า', $consent->document);
         // เด็กสมัครฟรี ยืนยันทันทีไม่ต้องชำระ
         $this->assertSame('0.00', $entry->amount);
         $this->assertSame(RaceEntryStatus::Confirmed, $entry->status);
@@ -440,13 +480,23 @@ class RaceRegistrationTest extends TestCase
         $this->assertTrue($seat->acceptedByGuardian());
         $this->assertSame(0, app(RaceNotifier::class)->inviteAthletes($entry->fresh()));
 
-        // คู่เด็กไม่จำกัดเพศ ฟรีเช่นกัน
-        $pair = $this->service()->register($this->category($race, 'คู่ เด็ก'), $this->makeRacer(), [
+        // คู่เด็กไม่จำกัดเพศ ฟรีเช่นกัน ยืนยันเมื่อผู้ปกครองเซ็นครบทั้งสองใบ
+        $twins = [
             $this->athlete($kid + ['birth_date' => '2014-06-01']),
             $this->athlete(array_merge($kid, ['first_name' => 'ฝน', 'gender' => 'male', 'birth_date' => '2013-06-01'])),
+        ];
+        $unsigned = $this->service()->register($this->category($race, 'คู่ เด็ก'), $this->makeRacer(), $twins);
+        $this->assertSame(RaceEntryStatus::PendingPayment, $unsigned->status, 'ยังไม่เซ็นยังไม่ยืนยันสิทธิ์');
+        $this->assertTrue($unsigned->awaitingConsent());
+
+        $pair = $this->service()->register($this->category($race, 'คู่ เด็ก'), $this->makeRacer(), array_map(fn ($a) => $a + ['email' => null], $twins), consents: [
+            0 => $this->consentFor('ฟ้า ใส', RaceConsent::GUARDIAN),
+            1 => $this->consentFor('ฝน ใส', RaceConsent::GUARDIAN),
         ]);
         $this->assertSame('0.00', $pair->amount);
+        $this->assertSame(RaceEntryStatus::Confirmed, $pair->status);
         $this->assertTrue($pair->athletes->every->hasConfirmed());
+        $this->assertSame(2, $pair->athletes->filter->hasValidConsent($pair)->count());
     }
 
     #[Test]
@@ -463,7 +513,8 @@ class RaceRegistrationTest extends TestCase
             ->set('athletes.0', array_merge($this->formFor(['gender' => 'female', 'shirt_size' => '']), ['email' => $user->email]))
             ->call('toConfirm')
             ->assertHasNoErrors()
-            ->set('acceptRules', true)->set('acceptWaiver', true)
+            ->set('rulesRead', true)->set('acceptRules', true)
+            ->set('consents.0', $this->consentFor('สมชาย ใจดี'))
             ->call('submit');
 
         $this->assertNull(RaceEntry::firstOrFail()->captain()->shirt_size);
@@ -620,7 +671,8 @@ class RaceRegistrationTest extends TestCase
         $this->assertSame(0, $race->fresh()->remaining());
         $this->assertTrue($this->category($race, 'เดี่ยว ชาย')->isFull());
         $this->assertRaceError('รับสมัครครบ 2 ที่แล้ว', fn () => $this->enter($this->category($race, 'เดี่ยว ชาย')));
-        $this->get($race->url())->assertSee('รับครบแล้ว')->assertSee('รับรวม 2');
+        // หน้าเว็บไม่บอกจำนวนรับ บอกแค่ว่าเต็มแล้ว
+        $this->get($race->url())->assertSee('เต็มแล้ว')->assertDontSee('รับรวม 2');
 
         // ปิดรับสมัครทันทีจากหลังบ้าน
         $open = $this->makeRace(['slug' => 'race-paused', 'edition' => 2]);
@@ -646,7 +698,8 @@ class RaceRegistrationTest extends TestCase
             ->assertHasNoErrors()
             ->call('toConfirm')
             ->assertSet('step', 3)
-            ->set('acceptRules', true)->set('acceptWaiver', true)
+            ->set('rulesRead', true)->set('acceptRules', true)
+            ->set('consents.0', $this->consentFor('สมชาย ใจดี'))
             ->call('submit');
 
         $athlete = RaceEntry::firstOrFail()->captain();
@@ -685,24 +738,21 @@ class RaceRegistrationTest extends TestCase
         $sentTo($user, 'สร้างบัญชีเรียบร้อย');
         $adminGot('สร้างบัญชีเรียบร้อย');
 
-        // 2. ส่งใบสมัครคู่ รอชำระ: บอกยอดทั้งทีม เวลาที่ต้องชำระ และขั้นตอนอยู่ที่ "ชำระเงิน"
-        $entry = $this->enter($this->category($race, 'คู่ ผสม'), $user, ['gender' => 'female', 'email' => 'mate@example.test']);
-        Notification::assertSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'ได้รับใบสมัครแล้ว รอชำระเงิน'
-            && $n->actionLabel === 'ชำระเงิน ฿780.00'
-            && isset($n->details['ชำระภายใน'])
-            && $n->progress[1]['state'] === 'now');
-        $adminGot('ได้รับใบสมัครแล้ว รอชำระเงิน');
-        Notification::assertNotSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
+        // 2. ส่งใบสมัครคู่ คู่ยังไม่เซ็น: บอกว่ารอใครเซ็น ภายในเมื่อไร และขั้นตอนอยู่ที่ "เซ็นแบบยินยอม" ยังไม่ให้ชำระ
+        $entry = $this->enter($this->category($race, 'คู่ ผสม'), $user, ['gender' => 'female', 'email' => 'mate@example.test'], sign: false);
+        $seat = $entry->partner();
+        Notification::assertSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'ได้รับใบสมัครแล้ว รอ สมหญิง ใจดี เซ็นแบบยินยอม'
+            && $n->actionLabel === 'ดูสถานะการเซ็น'
+            && isset($n->details['รอเซ็นภายใน'])
+            && $n->progress[1]['label'] === 'เซ็นแบบยินยอม' && $n->progress[1]['state'] === 'now');
+        $adminGot('ได้รับใบสมัครแล้ว รอ สมหญิง ใจดี เซ็นแบบยินยอม');
+        Notification::assertNotSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'ได้รับใบสมัครแล้ว รอชำระเงิน');
 
-        // 3. ชำระแล้ว: ยืนยันถึงผู้สมัคร ลิงก์ยืนยันถึงคู่ สำเนาผู้ดูแลของลิงก์ชี้ไปหลังบ้าน ไม่มีลิงก์ส่วนตัวของคู่
-        app(RacePaymentService::class)->recordSuccess($entry, Payment::PROVIDER_MANUAL, '780', null, $this->makeAdmin($this->makeGym()));
-        $seat = $entry->fresh('athletes')->athletes->firstWhere('position', 2);
-        $sentTo($user, 'ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
-        $adminGot('ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
+        // ลิงก์ให้คู่เซ็นส่งทันทีตอนสมัคร สำเนาผู้ดูแลชี้ไปหลังบ้าน ไม่มีลิงก์ส่วนตัวของคู่
         Notification::assertSentOnDemand(RaceNotice::class, fn (RaceNotice $n, $c, $notifiable) => $notifiable->routes['mail'] === 'mate@example.test'
-            && ! $n->adminCopy && $n->url === $seat->claimUrl());
+            && ! $n->adminCopy && $n->url === $seat->claimUrl() && str_starts_with($n->title, 'เซ็นแบบยินยอมเพื่อลงแข่ง'));
         Notification::assertSentOnDemand(RaceNotice::class, function (RaceNotice $n, $c, $notifiable) use ($seat) {
-            if ($notifiable->routes['mail'] !== 'admin@example.test' || ! str_starts_with($n->title, 'คุณมีชื่อลงแข่ง')) {
+            if ($notifiable->routes['mail'] !== 'admin@example.test' || ! str_starts_with($n->title, 'เซ็นแบบยินยอมเพื่อลงแข่ง')) {
                 return false;
             }
             $html = (string) $n->toMail($notifiable)->render();
@@ -718,12 +768,22 @@ class RaceRegistrationTest extends TestCase
         $this->assertStringContainsString($entry->reference, $html);
         $this->assertStringContainsString('ขั้นตอนถัดไป', $html);
 
-        // 4. คู่ยืนยันเอง: ถึงคู่และถึงผู้สมัคร (ครบทั้งทีม)
+        // 3. คู่เซ็นเอง: ถึงคู่ และถึงผู้สมัครว่าชำระได้แล้ว พร้อมปุ่มชำระ
         $mate = $this->makeRacer(['email' => 'mate@example.test']);
-        $this->service()->claim($seat, $mate, $this->athlete(['gender' => 'female', 'email' => 'mate@example.test', 'first_name' => 'สมหญิง']));
-        $sentTo($mate, 'ยืนยันการลงแข่งเรียบร้อย');
-        Notification::assertSentTo($user, RaceNotice::class, fn (RaceNotice $n) => str_ends_with($n->title, 'ยืนยันการลงแข่งแล้ว') && str_contains($n->body, 'ครบทุกคน'));
-        $adminGot('สมหญิง ใจดี ยืนยันการลงแข่งแล้ว');
+        $this->service()->claim($seat, $mate, $this->athlete(['gender' => 'female', 'email' => 'mate@example.test', 'first_name' => 'สมหญิง']), $this->consentFor('สมหญิง ใจดี'));
+        $sentTo($mate, 'เซ็นแบบยินยอมเรียบร้อย');
+        Notification::assertSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'สมหญิง ใจดี เซ็นแล้ว ชำระเงินได้เลย'
+            && $n->actionLabel === 'ชำระเงิน ฿780.00');
+        $adminGot('สมหญิง ใจดี เซ็นแล้ว ชำระเงินได้เลย');
+        Notification::assertNotSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
+
+        // 4. ชำระแล้ว: ยืนยันถึงผู้สมัครและคู่ ไม่ส่งลิงก์ซ้ำเพราะคู่เซ็นแล้ว
+        Notification::fake();
+        app(RacePaymentService::class)->recordSuccess($entry->fresh(), Payment::PROVIDER_MANUAL, '780', null, $this->makeAdmin($this->makeGym()));
+        $sentTo($user, 'ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
+        $sentTo($mate, 'ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
+        $adminGot('ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
+        Notification::assertNotSentTo($user, RaceNotice::class, fn (RaceNotice $n) => str_starts_with($n->title, 'เซ็นแบบยินยอมเพื่อลงแข่ง'));
 
         // 5. เปลี่ยนชื่อหลังชำระ: ถึงผู้สมัครและผู้แข่ง สำเนาผู้ดูแล
         $this->service()->updateAthlete($seat->fresh(), $this->athlete(['gender' => 'female', 'email' => 'mate@example.test', 'first_name' => 'สมใจ']), $mate);

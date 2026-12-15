@@ -180,25 +180,40 @@ class RaceDefaults
         ])->all();
     }
 
-    /** โลโก้ผู้สนับสนุนที่มากับระบบ (ดาวน์โหลดจาก srisawan.com โดยได้รับอนุญาตจากเจ้าของงาน 15 ธ.ค. 2569) */
-    public const SPONSOR_LOGO = 'images/race/sponsors/srisawan-hospital.png';
+    /**
+     * ผู้สนับสนุนที่มากับระบบ ชื่อ ลิงก์ และไฟล์โลโก้ใน public/images/race/sponsors
+     * - โรงพยาบาลศรีสวรรค์ นครสวรรค์ (เจ้าของงานขอ 15 ธ.ค. 2569)
+     * - เทศบาลนครนครสวรรค์ และ Seara Sports Systems (เจ้าของงานส่งโลโก้มา 15 ธ.ค. 2569 ยังไม่ได้ให้ลิงก์เว็บ)
+     */
+    public const SPONSORS = [
+        ['name' => 'โรงพยาบาลศรีสวรรค์ นครสวรรค์', 'url' => 'https://www.srisawan.com', 'file' => 'srisawan-hospital.png'],
+        ['name' => 'เทศบาลนครนครสวรรค์', 'url' => '', 'file' => 'nakhonsawan-city.png'],
+        ['name' => 'Seara Sports Systems', 'url' => '', 'file' => 'seara-sports.png'],
+    ];
 
     /**
-     * ผู้สนับสนุนตั้งต้น: โรงพยาบาลศรีสวรรค์ นครสวรรค์ (เจ้าของงานขอ 15 ธ.ค. 2569)
+     * ผู้สนับสนุนตั้งต้นของงานใหม่
      * คัดลอกโลโก้ไปไว้ใน disk public ช่องอัปโหลดในหลังบ้านจึงเห็นและเปลี่ยนรูปได้ตามปกติ
      *
      * @return array<int, array{name: string, url: string, logo: ?string}>
      */
     public static function sponsors(): array
     {
-        $path = 'races/sponsors/srisawan-hospital.png';
+        return array_map(fn (array $s) => ['name' => $s['name'], 'url' => $s['url'], 'logo' => self::sponsorLogo($s['file'])], self::SPONSORS);
+    }
+
+    /** คัดลอกโลโก้ที่มากับระบบไป disk public (ถ้ายังไม่มี) แล้วคืน path ใน disk */
+    public static function sponsorLogo(string $file): ?string
+    {
+        $path = 'races/sponsors/'.$file;
+        $source = public_path('images/race/sponsors/'.$file);
         $disk = Storage::disk('public');
 
-        if (! $disk->exists($path) && is_file(public_path(self::SPONSOR_LOGO))) {
-            $disk->put($path, file_get_contents(public_path(self::SPONSOR_LOGO)));
+        if (! $disk->exists($path) && is_file($source)) {
+            $disk->put($path, file_get_contents($source));
         }
 
-        return [['name' => 'โรงพยาบาลศรีสวรรค์ นครสวรรค์', 'url' => 'https://www.srisawan.com', 'logo' => $disk->exists($path) ? $path : null]];
+        return $disk->exists($path) ? $path : null;
     }
 
     /** ข้อความแนะนำงานในส่วน "เกี่ยวกับงาน" */
@@ -335,6 +350,35 @@ MD;
 MD;
     }
 
+    /**
+     * แบบรับทราบความเสี่ยงและยืนยันเข้าร่วมการแข่งขัน ข้อความจากเจ้าของงาน (15 ธ.ค. 2569)
+     * ย่อหน้าคั่นด้วยบรรทัดว่าง หัวแบบ (ชื่องาน วันที่ สนาม) ชื่อผู้แข่ง และประเภท ระบบเติมให้เอง
+     */
+    public static function consentBody(): string
+    {
+        return <<<'TXT'
+ข้าพเจ้าเข้าใจว่าการแข่งขันครั้งนี้จัดในร่ม ผู้เข้าแข่งขันต้องวิ่งสลับกับการออกแรง 8 สถานี ซึ่งมีทั้งการดัน ลาก ยก และเคลื่อนย้ายอุปกรณ์ ระหว่างแข่งขันอาจเกิดการหกล้ม การชนกับผู้อื่นหรืออุปกรณ์ การบาดเจ็บของกล้ามเนื้อหรือข้อต่อ อาการหน้ามืดหรือหมดสติ และในบางกรณีอาจเกิดการบาดเจ็บรุนแรงหรือภาวะฉุกเฉินได้
+
+ข้าพเจ้าได้พิจารณาความพร้อมของตนเองและสมัครใจเข้าร่วม ข้าพเจ้าจะปฏิบัติตามกติกาและคำแนะนำของเจ้าหน้าที่ หากมีอาการเจ็บหน้าอก หายใจลำบากผิดปกติ หน้ามืด บาดเจ็บ หรือรู้สึกว่าแข่งขันต่อไม่ไหว ข้าพเจ้าจะหยุดและแจ้งเจ้าหน้าที่ทันที ข้าพเจ้ารับทราบว่ากรรมการหรือทีมแพทย์อาจให้ข้าพเจ้าหยุดแข่งขันเพื่อความปลอดภัย และประสานความช่วยเหลือหรือส่งต่อเมื่อจำเป็น
+TXT;
+    }
+
+    public static function consentStatement(): string
+    {
+        return 'ข้าพเจ้าได้อ่านและเข้าใจความเสี่ยงข้างต้น และสมัครใจเข้าร่วมการแข่งขัน การยืนยันนี้ไม่ตัดสิทธิตามกฎหมายของผู้เข้าแข่งขัน';
+    }
+
+    /** ส่วนของผู้ปกครอง {guardian} = ชื่อผู้ปกครอง {athlete} = ชื่อผู้แข่ง */
+    public static function consentGuardianBody(): string
+    {
+        return 'ข้าพเจ้า {guardian} ในฐานะผู้ใช้อำนาจปกครองหรือผู้แทนโดยชอบธรรมของ {athlete} ได้อ่านรายละเอียดและความเสี่ยงข้างต้น ได้อธิบายให้ผู้เข้าแข่งขันเข้าใจตามวัย รวมถึงการหยุดและขอความช่วยเหลือเมื่อมีอาการผิดปกติ และอนุญาตให้เข้าร่วมการแข่งขันครั้งนี้';
+    }
+
+    public static function consentGuardianStatement(): string
+    {
+        return 'ข้าพเจ้ายืนยันว่ามีอำนาจให้ความยินยอมและอนุญาตให้ผู้เยาว์ที่ระบุชื่อข้างต้นเข้าร่วมการแข่งขัน';
+    }
+
     public static function refundPolicy(): string
     {
         return <<<'MD'
@@ -390,6 +434,11 @@ MD;
             'sponsors' => self::sponsors(),
             'rules' => self::rules(),
             'waiver' => self::waiver(),
+            'consent_body' => self::consentBody(),
+            'consent_statement' => self::consentStatement(),
+            'consent_guardian_body' => self::consentGuardianBody(),
+            'consent_guardian_statement' => self::consentGuardianStatement(),
+            'consent_hold_hours' => 24,
             'refund_policy' => self::refundPolicy(),
         ];
     }

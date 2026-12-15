@@ -160,9 +160,32 @@ class RaceEntry extends Model
         return $this->isConfirmed() || ($this->isPending() && $this->hold_expires_at?->isFuture());
     }
 
+    /** ชำระได้เมื่อยังกันที่อยู่ และผู้แข่งทุกคนเซ็นแบบรับทราบความเสี่ยงครบแล้ว */
     public function canPayNow(): bool
     {
-        return $this->isPending() && $this->hold_expires_at?->isFuture() && (float) $this->amount > 0;
+        return $this->isPending() && $this->hold_expires_at?->isFuture() && (float) $this->amount > 0 && $this->consentsComplete();
+    }
+
+    /** ผู้แข่งทุกคนในใบเซ็นแบบยินยอมครบ (งานที่ไม่ได้ตั้งแบบยินยอมถือว่าครบ) */
+    public function consentsComplete(): bool
+    {
+        return ! $this->race->consentEnabled() || $this->unsignedAthletes()->isEmpty();
+    }
+
+    /** ผู้แข่งที่ยังไม่ได้เซ็นแบบยินยอม หรือแบบที่เซ็นใช้ไม่ได้แล้ว */
+    public function unsignedAthletes()
+    {
+        if (! $this->race->consentEnabled()) {
+            return collect();
+        }
+
+        return $this->athletes->sortBy('position')->reject(fn (RaceAthlete $a) => $a->hasValidConsent($this))->values();
+    }
+
+    /** ยังรอชำระ แต่ต้องรอผู้แข่งเซ็นแบบให้ครบก่อน */
+    public function awaitingConsent(): bool
+    {
+        return $this->isPending() && ! $this->consentsComplete();
     }
 
     public function paidPayment(): ?RacePayment

@@ -7,14 +7,17 @@ use App\Enums\RaceEntryStatus;
 use App\Exceptions\RaceException;
 use App\Models\Payment;
 use App\Models\RaceAthlete;
+use App\Models\RaceConsent;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
 use App\Services\Payments\Omise\OmiseException;
+use App\Services\Races\RaceConsentService;
 use App\Services\Races\RaceNotifier;
 use App\Services\Races\RacePaymentService;
 use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
 use App\Support\RaceAthletePhoto;
+use App\Support\RaceConsentForm;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -23,7 +26,10 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 /**
- * หน้าใบสมัครหนึ่งใบ: ชำระเงิน (รอชำระ) · E-ticket (ยืนยันแล้ว) · สถานะคู่ · แก้ข้อมูลผู้แข่ง
+ * หน้าใบสมัครหนึ่งใบ: รอเซ็นแบบยินยอม · ชำระเงิน (รอชำระ) · E-ticket (ยืนยันแล้ว) · สถานะคู่ · แก้ข้อมูลผู้แข่ง
+ *
+ * แบบรับทราบความเสี่ยง: ผู้แข่งเซ็นของตัวเองในหน้านี้ได้ (เช่น เปลี่ยนชื่อแล้วต้องเซ็นใหม่) ประเภทเด็กผู้สมัครเซ็นแทน
+ * ผู้สมัครส่งลิงก์ให้คู่เซ็นได้ทั้งคัดลอก LINE QR และอีเมล ช่องชำระเงินเปิดเมื่อทุกคนเซ็นครบ
  *
  * ช่องทางชำระและการกันกดซ้ำเหมือนหน้าการจองยิมทุกอย่าง แต่บันทึกผ่าน RacePaymentService
  */
@@ -54,6 +60,11 @@ class EntryPage extends Component
     /** กดเอารูปเดิมออก */
     public bool $dropPhoto = false;
 
+    /** ผู้แข่งที่กำลังเซ็นแบบยินยอมในหน้านี้ (id) และค่าในฟอร์ม */
+    public ?int $signing = null;
+
+    public array $consent = [];
+
     public function mount(string $reference): void
     {
         $this->reference = $reference;
@@ -68,7 +79,7 @@ class EntryPage extends Component
     public function entry(): RaceEntry
     {
         return RaceEntry::where('reference', $this->reference)
-            ->with(['race', 'category', 'athletes.user', 'payments', 'coupon'])
+            ->with(['race', 'category', 'athletes.user', 'athletes.consents', 'payments', 'coupon'])
             ->firstOrFail();
     }
 
@@ -333,13 +344,112 @@ class EntryPage extends Component
         unset($this->entry);
     }
 
+    /** ผู้สมัครยกเลิกใบที่ยังไม่ได้ชำระ คืนที่ให้คนอื่น (ตรวจผล QR ที่ค้างก่อน กันยกเลิกใบที่จ่ายไปแล้ว) */
+    public function withdraw(RaceRegistrationService $races, RacePaymentService $payments): void
+    {
+        $this->error = null;
+
+        if (! $this->isPayer() || ! $this->entry->isPending()) {
+            return;
+        }
+
+        $this->syncPending($payments, $this->entry->payments->filter(
+            fn (RacePayment $p) => $p->provider === Payment::PROVIDER_OMISE && $p->status === PaymentStatus::Pending && filled($p->provider_charge_id)
+        ));
+
+        if (! $this->entry->isPending()) {
+            return;
+        }
+
+        try {
+            $races->withdraw($this->entry, Auth::user());
+        } catch (RaceException $e) {
+            $this->error = $e->getMessage();
+
+            return;
+        }
+
+        session()->flash('race_info', 'ยกเลิกใบสมัคร '.$this->reference.' แล้ว ที่ถูกปล่อยให้คนอื่น');
+        $this->redirectRoute('race.my');
+    }
+
+    /** ผู้ใช้คนนี้เซ็นแบบของผู้แข่งคนนี้ในหน้านี้ได้ไหม: ของตัวเอง หรือผู้สมัครเซ็นแทนเด็ก */
+    public function canSign(RaceAthlete $athlete): bool
+    {
+        $e = $this->entry;
+
+        if (! $e->race->consentEnabled() || ! $e->holdsPlace() || $athlete->hasValidConsent($e)) {
+            return false;
+        }
+
+        return $athlete->consentRequirement($e) === RaceConsent::GUARDIAN
+            ? $e->isOwnedBy(Auth::user())
+            : $athlete->user_id !== null && $athlete->user_id === Auth::id();
+    }
+
+    public function startSign(int $athleteId): void
+    {
+        $athlete = $this->entry->athletes->firstWhere('id', $athleteId);
+
+        if (! $athlete || ! $this->canSign($athlete)) {
+            return;
+        }
+
+        $this->signing = $athleteId;
+        $this->consent = RaceConsentForm::blank();
+        $this->editing = null;
+
+        if ($athlete->consentRequirement($this->entry) === RaceConsent::GUARDIAN) {
+            $user = Auth::user();
+            $this->consent['guardian_name'] = trim($user->first_name.' '.$user->last_name);
+            $this->consent['guardian_phone'] = (string) $user->phone;
+        }
+
+        $this->resetValidation();
+    }
+
+    public function cancelSign(): void
+    {
+        $this->signing = null;
+        $this->consent = [];
+        $this->resetValidation();
+    }
+
+    public function sign(RaceConsentService $consents): void
+    {
+        $this->error = null;
+        $athlete = $this->entry->athletes->firstWhere('id', $this->signing);
+
+        if (! $athlete || ! $this->canSign($athlete)) {
+            $this->cancelSign();
+
+            return;
+        }
+
+        $this->validate(RaceConsentForm::rules('consent', $athlete->consentRequirement($this->entry), $athlete->fullName()),
+            RaceConsentForm::messages('consent'), RaceConsentForm::names('consent'));
+
+        try {
+            $consents->sign($athlete, $this->consent, Auth::user(), ['ip' => request()->ip(), 'user_agent' => request()->userAgent()]);
+        } catch (RaceException $e) {
+            $this->error = $e->getMessage();
+
+            return;
+        }
+
+        $this->signing = null;
+        $this->consent = [];
+        unset($this->entry);
+        $this->flash = 'เซ็นแบบรับทราบความเสี่ยงของ '.$athlete->fullName().' แล้ว'.($this->entry->canPayNow() && $this->isPayer() ? ' ทุกคนเซ็นครบ ชำระเงินได้เลย' : '');
+    }
+
     /** ส่งลิงก์ยืนยันให้ผู้แข่งคนนี้อีกครั้ง (ผู้สมัครเท่านั้น จำกัด 3 ครั้งต่อชั่วโมงต่อใบ) */
     public function resendInvite(int $athleteId, RaceNotifier $notify): void
     {
         $athlete = $this->entry->athletes->firstWhere('id', $athleteId);
         $key = 'race-invite:'.$this->entry->id;
 
-        if (! $athlete || ! $athlete->claimUrl() || ! $this->entry->isConfirmed() || ! $this->isPayer()) {
+        if (! $athlete || ! $athlete->claimUrl() || ! ($this->entry->isConfirmed() || $this->entry->awaitingConsent()) || ! $this->isPayer()) {
             return;
         }
 

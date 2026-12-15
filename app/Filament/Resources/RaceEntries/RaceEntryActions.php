@@ -6,12 +6,16 @@ use App\Enums\PaymentStatus;
 use App\Enums\RaceEntryStatus;
 use App\Exceptions\RaceException;
 use App\Models\Payment;
+use App\Models\RaceAthlete;
+use App\Models\RaceConsent;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
+use App\Services\Races\RaceConsentService;
 use App\Services\Races\RaceNotifier;
 use App\Services\Races\RacePaymentService;
 use App\Services\Races\RaceRegistrationService;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -32,6 +36,8 @@ class RaceEntryActions
             static::recordPayment(),
             static::refund(),
             static::resendInvite(),
+            static::paperConsent(),
+            static::revokeConsent(),
             static::cancel(),
         ];
     }
@@ -152,12 +158,65 @@ class RaceEntryActions
             ->label('ส่งลิงก์ยืนยันให้ผู้แข่ง')
             ->icon('heroicon-o-envelope')
             ->color('gray')
-            ->visible(fn (RaceEntry $record) => $record->isConfirmed() && $record->athletes->contains(fn ($a) => $a->claimUrl() !== null))
+            ->visible(fn (RaceEntry $record) => ($record->isConfirmed() || $record->awaitingConsent()) && $record->athletes->contains(fn ($a) => $a->claimUrl() !== null))
             ->requiresConfirmation()
             ->modalDescription(fn (RaceEntry $record) => 'ส่งไปที่ '.$record->athletes->filter(fn ($a) => $a->claimUrl() !== null)->map(fn ($a) => $a->fullName().' <'.$a->email.'>')->implode(', '))
             ->action(function (RaceEntry $record) {
                 $sent = app(RaceNotifier::class)->inviteAthletes($record);
                 Notification::make()->title('ส่งแล้ว '.$sent.' คน')->success()->send();
+            });
+    }
+
+    /** ผู้แข่งเซ็นแบบกระดาษมาให้ทีมงาน (เช่น เซ็นออนไลน์ไม่ได้) บันทึกแทนการเซ็นออนไลน์ เก็บกระดาษตัวจริงไว้ */
+    public static function paperConsent(): Action
+    {
+        return Action::make('paperConsent')
+            ->label('รับแบบยินยอมกระดาษ')
+            ->icon('heroicon-o-document-check')
+            ->color('gray')
+            ->visible(fn (RaceEntry $record) => $record->race->consentEnabled() && $record->holdsPlace()
+                && $record->athletes->contains(fn (RaceAthlete $a) => ! $a->hasValidConsent($record)))
+            ->modalDescription('ใช้เมื่อผู้แข่งเซ็นแบบกระดาษมาให้ทีมงานแล้ว ตรวจชื่อกับบัตรประชาชน และลายเซ็นผู้ปกครองถ้าอายุยังไม่ถึง 20 ปี เก็บกระดาษตัวจริงไว้กับทีมงาน')
+            ->schema([
+                Select::make('athlete_id')->label('ผู้แข่ง')->required()
+                    ->options(fn (RaceEntry $record) => $record->athletes->reject(fn (RaceAthlete $a) => $a->hasValidConsent($record))
+                        ->mapWithKeys(fn (RaceAthlete $a) => [$a->id => $a->fullName().match ($a->consentRequirement($record)) {
+                            RaceConsent::GUARDIAN => ' · ผู้ปกครองเซ็นแทน',
+                            RaceConsent::SELF_GUARDIAN => ' · เซ็นร่วมกับผู้ปกครอง',
+                            default => '',
+                        }])),
+                TextInput::make('guardian_name')->label('ชื่อผู้ปกครองที่เซ็น (ถ้ามี)')->maxLength(200),
+                TextInput::make('note')->label('หมายเหตุ')->maxLength(200)->placeholder('เช่น รับที่จุดลงทะเบียน 8 ม.ค.'),
+            ])
+            ->action(function (RaceEntry $record, array $data) {
+                static::attempt(function () use ($record, $data) {
+                    $athlete = $record->athletes->firstWhere('id', (int) $data['athlete_id']);
+                    $consent = app(RaceConsentService::class)->recordPaper($athlete, auth()->user(), $data['guardian_name'] ?? null, $data['note'] ?? null);
+                    Notification::make()->title('บันทึกแบบกระดาษแล้ว '.$consent->reference)->success()->send();
+                });
+            });
+    }
+
+    /** ยกเลิกแบบที่เซ็นแล้ว (เช่น ลายเซ็นไม่ใช่ของผู้แข่ง) ผู้แข่งต้องเซ็นใหม่ ใบที่ชำระแล้วยังยืนยันอยู่ */
+    public static function revokeConsent(): Action
+    {
+        return Action::make('revokeConsent')
+            ->label('ให้เซ็นแบบยินยอมใหม่')
+            ->icon('heroicon-o-arrow-path')
+            ->color('gray')
+            ->visible(fn (RaceEntry $record) => static::isAdmin() && $record->race->consentEnabled() && $record->holdsPlace()
+                && $record->athletes->contains(fn (RaceAthlete $a) => $a->currentConsent() !== null))
+            ->modalDescription('แบบเดิมยังเก็บไว้ในประวัติ ใบที่ยังไม่ชำระจะชำระได้อีกครั้งเมื่อเซ็นใหม่ ใบที่ชำระแล้วยังยืนยันอยู่ ผู้แข่งเซ็นใหม่ได้จากหน้าใบสมัคร')
+            ->schema([
+                Select::make('consent_id')->label('แบบที่ต้องการยกเลิก')->required()
+                    ->options(fn (RaceEntry $record) => $record->athletes->mapWithKeys(fn (RaceAthlete $a) => ($c = $a->currentConsent())
+                        ? [$c->id => $a->fullName().' · '.$c->reference] : [])),
+                Textarea::make('reason')->label('เหตุผล')->required()->rows(2)->maxLength(200),
+            ])
+            ->action(function (RaceEntry $record, array $data) {
+                $consent = RaceConsent::where('race_entry_id', $record->id)->findOrFail((int) $data['consent_id']);
+                app(RaceConsentService::class)->revoke($consent, auth()->user(), $data['reason']);
+                Notification::make()->title('ยกเลิกแบบ '.$consent->reference.' แล้ว ผู้แข่งต้องเซ็นใหม่')->success()->send();
             });
     }
 

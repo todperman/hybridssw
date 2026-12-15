@@ -41,9 +41,7 @@ class RacePageController extends Controller
             // ราคาเริ่มต้นต่อคน ไม่นับประเภทฟรี แล้วบอกแยกว่ามีประเภทฟรี เช่น เด็กฟรี
             'fromPrice' => $cards->filter(fn ($c) => $c['price']['price'] > 0)->min(fn ($c) => $c['category']->perPerson($c['price']['price'])),
             'freeLabel' => $this->freeLabel($cards),
-            // รับรวมทั้งงาน (หนึ่งใบนับหนึ่ง) ไม่ได้ตั้ง = รวมจำนวนรับของแต่ละประเภท
-            'capacity' => $race->capacity ?? ($categories->contains(fn ($c) => $c->capacity === null) ? null : $categories->sum('capacity')),
-            'raceLeft' => $race->remaining(),
+            // จำนวนรับรวมและที่เหลือไม่แสดงหน้าเว็บ (เจ้าของงานให้ซ่อนไว้หลังบ้าน 15 ธ.ค. 2569) ประเภทที่เต็มขึ้นว่า "เต็มแล้ว"
         ]);
     }
 

@@ -16,7 +16,7 @@ class MyEntries extends Component
 
         $entries = RaceEntry::query()
             ->where(fn ($q) => $q->where('user_id', $user->id)->orWhereHas('athletes', fn ($a) => $a->where('user_id', $user->id)))
-            ->with(['race', 'category', 'athletes'])
+            ->with(['race', 'category', 'athletes.consents'])
             ->latest('id')
             ->get();
 

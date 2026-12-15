@@ -7,6 +7,7 @@ use App\Models\RaceAthlete;
 use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
 use App\Support\RaceAthletePhoto;
+use App\Support\RaceConsentForm;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
@@ -14,7 +15,8 @@ use Livewire\WithFileUploads;
 
 /**
  * ผู้แข่งที่มีคนสมัครให้ (คู่ เพื่อน ลูก) เปิดลิงก์จากอีเมล: ผูกบัญชีของตัวเองกับที่นั่งนี้
- * ตรวจข้อมูลที่ผู้สมัครกรอกให้ และยอมรับกติกาด้วยตนเอง
+ * ตรวจข้อมูลที่ผู้สมัครกรอกให้ อ่านกติกาจนจบแล้วยอมรับ และเซ็นแบบรับทราบความเสี่ยงของตัวเอง
+ * (อายุยังไม่ถึง 20 ปี ผู้ปกครองเซ็นร่วม) ใบที่ยังไม่ชำระ ชำระได้เมื่อทุกคนเซ็นครบ
  * ลิงก์เป็นความลับเฉพาะผู้แข่งคนนั้น ต้องล็อกอินก่อน (ยังไม่มีบัญชีสร้างได้จากหน้าเข้าสู่ระบบ)
  */
 class AthleteJoin extends Component
@@ -47,6 +49,12 @@ class AthleteJoin extends Component
 
     public bool $acceptWaiver = false;
 
+    /** เลื่อนอ่านกติกาจนจบแล้ว */
+    public bool $rulesRead = false;
+
+    /** แบบรับทราบความเสี่ยงของผู้แข่งคนนี้ (RaceConsentForm::blank()) */
+    public array $consent = [];
+
     public ?string $error = null;
 
     public function mount(string $token): void
@@ -61,13 +69,25 @@ class AthleteJoin extends Component
         }
 
         $this->form = RaceAthleteForm::fromAthlete($athlete);
+        $this->consent = RaceConsentForm::blank();
+    }
+
+    /** ใครต้องเซ็นแบบของผู้แข่งคนนี้ ตามวันเกิดที่กรอกในหน้านี้ */
+    public function consentRequirement(): string
+    {
+        return RaceAthlete::requirementFor((bool) $this->athlete->entry->category->requiresGuardian(), RaceAthleteForm::birthDate($this->form));
+    }
+
+    public function formName(): string
+    {
+        return trim(($this->form['first_name'] ?? '').' '.($this->form['last_name'] ?? ''));
     }
 
     #[Computed]
     public function athlete(): RaceAthlete
     {
         return RaceAthlete::where('claim_token', $this->token)
-            ->with('entry.race', 'entry.category', 'entry.athletes', 'entry.user')
+            ->with('entry.race', 'entry.category', 'entry.athletes.consents', 'entry.user')
             ->firstOrFail();
     }
 
@@ -83,12 +103,23 @@ class AthleteJoin extends Component
     {
         $this->error = null;
 
-        $this->validate(['acceptRules' => ['accepted'], 'acceptWaiver' => ['accepted']], [
-            'acceptRules.accepted' => 'กรุณาอ่านและยอมรับกติกาการแข่งขัน',
-            'acceptWaiver.accepted' => 'กรุณายืนยันการรับรองสุขภาพและความเสี่ยง',
-        ]);
+        $consent = $this->athlete->entry->race->consentEnabled();
+
         $this->validate(RaceAthleteForm::rules('form', $this->athlete->entry->race->shirtOptions(), $this->form)
             + ['photo' => RaceAthletePhoto::rules()], RaceAthletePhoto::messages('photo') + RaceAthleteForm::messages('form'), RaceAthleteForm::names('form'));
+
+        if ($consent) {
+            $this->validate(['rulesRead' => ['accepted'], 'acceptRules' => ['accepted']]
+                + RaceConsentForm::rules('consent', $this->consentRequirement(), $this->formName()), [
+                    'rulesRead.accepted' => 'เลื่อนอ่านกติกาให้จบก่อน แล้วติ๊กยอมรับ',
+                    'acceptRules.accepted' => 'กรุณาอ่านและยอมรับกติกาการแข่งขัน',
+                ] + RaceConsentForm::messages('consent'), RaceConsentForm::names('consent'));
+        } else {
+            $this->validate(['acceptRules' => ['accepted'], 'acceptWaiver' => ['accepted']], [
+                'acceptRules.accepted' => 'กรุณาอ่านและยอมรับกติกาการแข่งขัน',
+                'acceptWaiver.accepted' => 'กรุณายืนยันการรับรองสุขภาพและความเสี่ยง',
+            ]);
+        }
 
         $data = array_merge($this->form, ['birth_date' => RaceAthleteForm::birthDate($this->form)]);
         $oldPhoto = $this->athlete->photo;
@@ -101,7 +132,8 @@ class AthleteJoin extends Component
                 $data['photo'] = null;
             }
 
-            $races->claim($this->athlete, Auth::user(), $data);
+            $races->claim($this->athlete, Auth::user(), $data,
+                $consent ? $this->consent : [], ['ip' => request()->ip(), 'user_agent' => request()->userAgent()]);
 
             if ($oldPhoto && $oldPhoto !== $this->athlete->fresh()->photo) {
                 RaceAthletePhoto::delete($oldPhoto);
@@ -114,7 +146,7 @@ class AthleteJoin extends Component
             return;
         }
 
-        session()->flash('race_success', 'ยืนยันเรียบร้อย ที่นั่งนี้ผูกกับบัญชีของคุณแล้ว');
+        session()->flash('race_success', $consent ? 'ยืนยันและเซ็นแบบยินยอมเรียบร้อย ที่นั่งนี้ผูกกับบัญชีของคุณแล้ว' : 'ยืนยันเรียบร้อย ที่นั่งนี้ผูกกับบัญชีของคุณแล้ว');
         $this->redirectRoute('race.entry', $this->athlete->entry->reference);
     }
 

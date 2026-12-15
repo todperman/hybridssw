@@ -48,23 +48,21 @@
             $featured = $save > 0;
             $allFull = $group->every(fn ($c) => $c['remaining'] !== null && $c['remaining'] <= 0);
             $ages = $group->map(fn ($c) => $c['category']->ageLabel())->unique();
-            // จำนวนรับของรุ่น (ผู้ใหญ่เดี่ยว ผู้ใหญ่คู่ เด็ก) ใช้ร่วมกันทุกแถวในบัตร
-            $divisionCap = $race->divisionCapacity($head->division());
-            $divisionLeft = $divisionCap !== null ? $race->divisionRemaining($head->division()) : null;
-            $divisionUnit = $group->every(fn ($c) => $c['category']->isTeam()) ? 'ทีม' : ($group->contains(fn ($c) => $c['category']->isTeam()) ? 'ที่ ลงเดี่ยวหรือคู่' : 'คน');
-
+            // จำนวนรับต่อรุ่นและต่อประเภทอยู่หลังบ้านเท่านั้น หน้าเว็บไม่บอกตัวเลข (เจ้าของงาน 15 ธ.ค. 2569)
             $features = array_values(array_filter([
-                $divisionCap ? 'รับ '.number_format($divisionCap).' '.$divisionUnit.($divisionLeft > 0 && $divisionLeft <= 20 ? ' · เหลือ '.$divisionLeft : '') : null,
+                $youth
+                    ? 'ลงเดี่ยวหรือคู่ก็ได้'
+                    : null,
                 $youth
                     ? ($ages->count() === 1 ? $ages->first().' ณ วันแข่ง' : null)
                     : ($head->isTeam()
                         ? 'ทีมละ '.$head->team_size.' คน สมัครและชำระในใบเดียว'
                         : 'ลุยคนเดียวครบ '.$stations.' สถานี วิ่งรวม '.$race->totalRunKm().' กม.'),
                 $youth ? 'น้ำหนักอุปกรณ์เบากว่าผู้ใหญ่' : null,
-                $youth ? 'ผู้ปกครองเป็นผู้สมัครและยอมรับกติกาแทน' : null,
+                $youth ? ($race->consentEnabled() ? 'ผู้ปกครองเป็นผู้สมัครและเซ็นแบบยินยอมแทน' : 'ผู้ปกครองเป็นผู้สมัครและยอมรับกติกาแทน') : null,
                 $youth && $group->contains(fn ($c) => $c['category']->isTeam() && $c['category']->gender_rule?->value === 'open')
                     ? 'คู่เด็กจับคู่ได้ไม่จำกัดเพศ' : null,
-                ! $youth && $head->isTeam() ? 'คู่ได้ลิงก์ยืนยันข้อมูลของตัวเองทางอีเมล' : null,
+                ! $youth && $head->isTeam() ? ($race->consentEnabled() ? 'คู่เซ็นแบบยินยอมของตัวเองผ่านลิงก์ก่อนชำระ' : 'คู่ได้ลิงก์ยืนยันข้อมูลของตัวเองทางอีเมล') : null,
                 ! $youth && $ages->count() === 1 ? $ages->first().' ณ วันแข่ง' : null,
                 $topPrize && $group->contains(fn ($c) => $c['category']->awards_prizes)
                     ? 'ชิงเงินรางวัล Overall สูงสุด ฿'.number_format($topPrize) : null,
@@ -140,8 +138,8 @@
                             $youth ? null : $c->description,
                             $prices->count() > 1 && $p['price'] > 0 ? '฿'.number_format($c->perPerson($p['price'])).' ต่อคน' : null,
                             $p['label'] ? $p['label'].($p['until'] ? ' ถึง '.\App\Support\ThaiDate::shortTime($p['until']) : '').($p['left'] !== null ? ' เหลือ '.$p['left'].' '.($c->isTeam() ? 'ทีม' : 'ที่') : '') : null,
-                            // ประเภทที่จำกัดจำนวนแยก หรือที่ว่างรวมของงานใกล้หมด
-                            ! $full && $card['remaining'] !== null && ($c->capacity !== null || $card['remaining'] <= 10) ? 'เหลือ '.$card['remaining'].' '.($c->isTeam() ? 'ทีม' : 'ที่') : null,
+                            // ใกล้เต็มบอกแค่ว่าใกล้เต็ม ไม่บอกจำนวนที่เหลือ (จำนวนรับอยู่หลังบ้านเท่านั้น)
+                            ! $full && $card['remaining'] !== null && $card['remaining'] <= 5 ? 'ใกล้เต็ม' : null,
                         ]));
                         $rowWas = ! $sharedWas && $p['was'] ? $c->perPerson($p['was']) : null;
                         $live = $open && ! $full;

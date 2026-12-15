@@ -81,13 +81,16 @@ class RaceEntryResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['race', 'category', 'athletes', 'payments', 'user']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['race', 'category', 'athletes.consents', 'payments', 'user']))
             ->columns([
                 TextColumn::make('reference')->label('เลขใบสมัคร')->fontFamily('mono')->weight('bold')->copyable()
                     ->searchable()
                     ->description(fn (RaceEntry $r) => $r->bib ? 'BIB '.$r->bib : null),
                 TextColumn::make('athletes_list')->label('ผู้แข่ง')
-                    ->state(fn (RaceEntry $r) => $r->athletes->sortBy('position')->map(fn ($a) => $a->fullName().($a->hasConfirmed() ? '' : ' (รอยืนยัน)'))->values()->all())
+                    ->state(fn (RaceEntry $r) => $r->athletes->sortBy('position')->map(fn ($a) => $a->fullName().match (true) {
+                        $r->race->consentEnabled() && $r->holdsPlace() => $a->hasValidConsent($r) ? '' : ' (รอเซ็น)',
+                        default => $a->hasConfirmed() ? '' : ' (รอยืนยัน)',
+                    })->values()->all())
                     ->listWithLineBreaks()
                     ->description(fn (RaceEntry $r) => collect([
                         $r->team_name ? 'ทีม '.$r->team_name : null,
@@ -111,7 +114,12 @@ class RaceEntryResource extends Resource
                 TextColumn::make('age_group')->label('กลุ่มอายุ')->placeholder('—')->sortable()
                     ->formatStateUsing(fn (?string $state) => Race::ageGroupText($state)),
                 TextColumn::make('status')->label('สถานะ')->badge()
-                    ->description(fn (RaceEntry $r) => $r->payments->contains(fn ($p) => $p->needs_review && ! $p->isRefunded()) ? 'ต้องตรวจเงิน' : ($r->paidPayment()?->isRefunded() ? 'คืนเงินแล้ว' : null)),
+                    ->description(fn (RaceEntry $r) => match (true) {
+                        $r->payments->contains(fn ($p) => $p->needs_review && ! $p->isRefunded()) => 'ต้องตรวจเงิน',
+                        (bool) $r->paidPayment()?->isRefunded() => 'คืนเงินแล้ว',
+                        $r->isPending() && $r->race->consentEnabled() && $r->awaitingConsent() => 'รอเซ็นแบบยินยอม',
+                        default => null,
+                    }),
                 TextColumn::make('amount')->label('ยอด')->money('THB')->sortable()
                     ->description(fn (RaceEntry $r) => $r->price_tier ?: null),
                 IconColumn::make('checked_in_at')->label('เช็กอิน')->boolean()->state(fn (RaceEntry $r) => $r->checked_in_at !== null)->alignCenter(),

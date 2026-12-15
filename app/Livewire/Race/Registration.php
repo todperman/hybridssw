@@ -7,10 +7,12 @@ use App\Exceptions\RaceException;
 use App\Models\Race;
 use App\Models\RaceAthlete;
 use App\Models\RaceCategory;
+use App\Models\RaceConsent;
 use App\Models\RaceEntry;
 use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
 use App\Support\RaceAthletePhoto;
+use App\Support\RaceConsentForm;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -20,7 +22,10 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
 /**
- * สมัครแข่ง 3 ขั้น: เลือกประเภท → ข้อมูลผู้แข่ง → ตรวจ ยอมรับกติกา แล้วไปหน้าชำระเงิน
+ * สมัครแข่ง 3 ขั้น: เลือกประเภท → ข้อมูลผู้แข่ง → อ่านกติกา เซ็นแบบรับทราบความเสี่ยง แล้วไปหน้าชำระเงิน
+ *
+ * แบบรับทราบความเสี่ยง (ถ้างานตั้งไว้): ผู้สมัครที่ลงแข่งเองเซ็นของตัวเองที่นี่ ประเภทเด็กผู้ปกครองเซ็นแทนเด็กทุกคน
+ * คู่หรือคนที่ถูกสมัครให้เซ็นเองผ่านลิงก์ (ระบบส่งให้ทันทีหลังยืนยัน) ทุกคนต้องอ่านจนจบก่อนเซ็น
  *
  * ผู้สมัครเลือกได้ว่าลงแข่งเอง หรือสมัครให้คนอื่น (เพื่อน ครอบครัว ลูกทีม) ประเภทคู่ต้องกรอกครบทั้งสองคน
  * ประเภทเด็ก ผู้สมัครคือผู้ปกครอง ยอมรับกติกาแทนเด็ก
@@ -59,6 +64,12 @@ class Registration extends Component
     /** ผู้ปกครองยืนยันว่ามีอำนาจปกครองและยินยอมแทนเด็ก (เฉพาะประเภทเด็ก) */
     public bool $acceptGuardian = false;
 
+    /** เลื่อนอ่านกติกาจนจบแล้ว (ต้องอ่านก่อนติ๊กยอมรับ) */
+    public bool $rulesRead = false;
+
+    /** แบบรับทราบความเสี่ยงที่เซ็นในหน้านี้ ตามลำดับผู้แข่ง (เฉพาะคนที่เซ็นที่นี่ ดู signers()) */
+    public array $consents = [];
+
     /** ผู้สมัครลงแข่งเองเป็นคนที่ 1 (false = สมัครให้คนอื่นทั้งหมด) */
     public bool $forMe = true;
 
@@ -68,14 +79,6 @@ class Registration extends Component
     {
         $this->slug = $slug;
         $race = $this->race;
-
-        // ค้างชำระได้ทีละใบ พากลับไปชำระใบเดิมก่อน
-        if ($unpaid = $race->unpaidEntryBy(Auth::user())) {
-            session()->flash('race_info', 'ชำระใบสมัครนี้ให้เรียบร้อยก่อน แล้วค่อยสมัครใบถัดไป');
-            $this->redirectRoute('race.entry', $unpaid->reference);
-
-            return;
-        }
 
         $this->forMe = ! $this->alreadyRacing;
         $this->athletes = [$this->forMe ? $this->prefill() : $this->blankAthlete(), $this->blankAthlete()];
@@ -100,6 +103,13 @@ class Registration extends Component
         return $race;
     }
 
+    /** ใบที่สมัครไว้แต่ยังไม่เสร็จ (รอเซ็นหรือรอชำระ) แสดงเตือนด้านบน สมัครใบใหม่ต่อได้ถึงจำนวนที่กำหนด */
+    #[Computed]
+    public function unpaidEntries()
+    {
+        return $this->race->unpaidEntriesBy(Auth::user());
+    }
+
     /** ใบที่บัญชีนี้มีชื่อลงแข่งอยู่แล้ว (ลงแข่งได้ใบเดียว แต่ยังสมัครให้คนอื่นได้) */
     #[Computed]
     public function alreadyRacing(): ?RaceEntry
@@ -116,6 +126,109 @@ class Registration extends Component
     public function guardianMode(): bool
     {
         return (bool) $this->category?->requiresGuardian();
+    }
+
+    /**
+     * ผู้แข่งที่เซ็นแบบยินยอมในหน้านี้ [ลำดับ => ใครต้องเซ็น] ผู้สมัครเอง หรือเด็กทุกคน (ผู้ปกครองเซ็นแทน)
+     * คนอื่นเซ็นเองผ่านลิงก์
+     *
+     * @return array<int, string>
+     */
+    public function signers(): array
+    {
+        if (! $this->race->consentEnabled() || ! $this->category) {
+            return [];
+        }
+
+        $signers = [];
+
+        foreach (array_slice($this->athletes, 0, $this->teamSize()) as $i => $a) {
+            if ($this->guardianMode() || ($this->registrantRaces() && $i === 0)) {
+                $signers[$i] = RaceAthlete::requirementFor($this->guardianMode(), $this->birthDate($a));
+            }
+        }
+
+        return $signers;
+    }
+
+    /** @return array<int, int> ผู้แข่งที่ต้องเซ็นเองผ่านลิงก์ (ลำดับ) */
+    public function linkSigners(): array
+    {
+        if (! $this->race->consentEnabled() || ! $this->category) {
+            return [];
+        }
+
+        return array_values(array_diff(range(0, $this->teamSize() - 1), array_keys($this->signers())));
+    }
+
+    /** ใบที่ 2 ของประเภทเด็กใช้ผู้ปกครองคนเดียวกับใบแรกได้ */
+    public function sharesGuardian(int $i): bool
+    {
+        return $i > 0 && $this->guardianMode() && ! empty($this->consents[$i]['same_as_first']);
+    }
+
+    /** เตรียมฟอร์มแบบยินยอมของคนที่เซ็นที่นี่ (เก็บค่าที่กรอกไว้แล้ว ประเภทเด็กเติมชื่อผู้ปกครองจากบัญชี) */
+    protected function prepareConsents(): void
+    {
+        $user = Auth::user();
+        $prepared = [];
+
+        foreach ($this->signers() as $i => $requirement) {
+            $form = array_merge(RaceConsentForm::blank(), $this->consents[$i] ?? []);
+
+            if ($requirement === RaceConsent::GUARDIAN && blank($form['guardian_name'])) {
+                $form['guardian_name'] = trim($user->first_name.' '.$user->last_name);
+                $form['guardian_phone'] = (string) $user->phone;
+            }
+
+            $prepared[$i] = $form;
+        }
+
+        $this->consents = $prepared;
+    }
+
+    /** ค่าที่ส่งเข้า service: ใบที่ใช้ผู้ปกครองคนเดียวกับใบแรก คัดลอกข้อมูลและลายเซ็นผู้ปกครองมา */
+    protected function consentPayload(): array
+    {
+        $payload = [];
+
+        foreach ($this->signers() as $i => $requirement) {
+            $form = $this->consents[$i] ?? [];
+
+            if ($this->sharesGuardian($i)) {
+                $first = $this->consents[0] ?? [];
+                $form = array_merge($form, array_intersect_key($first, array_flip(['guardian_name', 'guardian_relationship', 'guardian_phone', 'guardian_agree', 'guardian_signature'])));
+            }
+
+            $payload[$i] = $form;
+        }
+
+        return $payload;
+    }
+
+    /** กฎตรวจแบบยินยอมทุกใบในหน้านี้ */
+    protected function consentRules(): array
+    {
+        $rules = [];
+
+        foreach ($this->signers() as $i => $requirement) {
+            $a = $this->athletes[$i];
+            $name = trim(($a['first_name'] ?? '').' '.($a['last_name'] ?? ''));
+            $set = RaceConsentForm::rules('consents.'.$i, $requirement, $name);
+
+            if ($this->sharesGuardian($i)) {
+                $set = array_filter($set, fn ($key) => ! str_contains($key, '.guardian_'), ARRAY_FILTER_USE_KEY);
+            }
+
+            $rules += $set;
+        }
+
+        return $rules;
+    }
+
+    protected function consentMessages(): array
+    {
+        return RaceConsentForm::messages('consents.0') + RaceConsentForm::messages('consents.1');
     }
 
     /** เลือกว่าลงแข่งเองหรือสมัครให้คนอื่น สลับแล้วเติม/ล้างข้อมูลคนที่ 1 ให้ แต่ไม่ลบสิ่งที่พิมพ์ไว้เอง */
@@ -277,6 +390,7 @@ class Registration extends Component
             return;
         }
 
+        $this->prepareConsents();
         $this->step = 3;
         $this->toTop();
     }
@@ -324,17 +438,29 @@ class Registration extends Component
     public function submit(RaceRegistrationService $service): void
     {
         $this->error = null;
+        $consent = $this->race->consentEnabled();
 
-        // สมัครให้ผู้ใหญ่คนอื่นทั้งหมด: ผู้แข่งรับรองสุขภาพของตัวเองผ่านลิงก์ ผู้สมัครยอมรับแค่กติกาและนโยบาย
-        $waiver = $this->registrantRaces() || $this->guardianMode();
+        if ($consent) {
+            // ต้องอ่านกติกาจนจบ และทุกคนที่เซ็นที่นี่ต้องอ่านแบบจนจบ ติ๊กยอมรับ และเซ็นครบ
+            $this->prepareConsents();
 
-        $this->validate(['acceptRules' => ['accepted']]
-            + ($waiver ? ['acceptWaiver' => ['accepted']] : [])
-            + ($this->guardianMode() ? ['acceptGuardian' => ['accepted']] : []), [
+            // ปุ่มอยู่ท้ายหน้า ช่องที่ยังไม่ครบอาจอยู่สูงขึ้นไป ปุ่มเลื่อนไปหาข้อความผิดพลาดแรกให้เอง (ดู registration-consent)
+            $this->validate(['rulesRead' => ['accepted'], 'acceptRules' => ['accepted']] + $this->consentRules(), [
+                'rulesRead.accepted' => 'เลื่อนอ่านกติกาให้จบก่อน แล้วติ๊กยอมรับ',
                 'acceptRules.accepted' => 'กรุณาอ่านและยอมรับกติกาการแข่งขัน',
-                'acceptWaiver.accepted' => 'กรุณายืนยันการรับรองสุขภาพและความเสี่ยง',
-                'acceptGuardian.accepted' => 'ประเภทเด็กต้องสมัครโดยบิดา มารดา หรือผู้ปกครองตามกฎหมาย',
-            ]);
+            ] + $this->consentMessages(), RaceConsentForm::names('consents.0') + RaceConsentForm::names('consents.1'));
+        } else {
+            // สมัครให้ผู้ใหญ่คนอื่นทั้งหมด: ผู้แข่งรับรองสุขภาพของตัวเองผ่านลิงก์ ผู้สมัครยอมรับแค่กติกาและนโยบาย
+            $waiver = $this->registrantRaces() || $this->guardianMode();
+
+            $this->validate(['acceptRules' => ['accepted']]
+                + ($waiver ? ['acceptWaiver' => ['accepted']] : [])
+                + ($this->guardianMode() ? ['acceptGuardian' => ['accepted']] : []), [
+                    'acceptRules.accepted' => 'กรุณาอ่านและยอมรับกติกาการแข่งขัน',
+                    'acceptWaiver.accepted' => 'กรุณายืนยันการรับรองสุขภาพและความเสี่ยง',
+                    'acceptGuardian.accepted' => 'ประเภทเด็กต้องสมัครโดยบิดา มารดา หรือผู้ปกครองตามกฎหมาย',
+                ]);
+        }
 
         $this->validate($this->rules(), $this->photoMessages(), $this->attributeNames());
 
@@ -348,7 +474,8 @@ class Registration extends Component
                 }
             }
 
-            $entry = $service->register($this->category, Auth::user(), $team, $this->teamName, $this->appliedCoupon, $this->registrantRaces());
+            $entry = $service->register($this->category, Auth::user(), $team, $this->teamName, $this->appliedCoupon, $this->registrantRaces(),
+                $consent ? $this->consentPayload() : [], ['ip' => request()->ip(), 'user_agent' => request()->userAgent()]);
         } catch (RaceException|\RuntimeException $e) {
             array_map([RaceAthletePhoto::class, 'delete'], $stored);
             $this->error = $e->getMessage();

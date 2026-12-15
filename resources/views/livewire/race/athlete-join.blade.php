@@ -19,10 +19,10 @@
                             <span class="min-w-0 flex-1 truncate text-[15px] {{ $a->id === $me->id ? 'font-semibold text-white' : 'text-white/80' }}">{{ $a->fullName() }}</span>
                             @if ($a->id === $me->id)
                                 <span class="chip shrink-0 bg-accent/15 px-2.5 py-1 text-[12px] text-accent-light">ที่นั่งของคุณ</span>
-                            @elseif ($a->hasConfirmed())
-                                <span class="chip shrink-0 bg-emerald-400/15 px-2.5 py-1 text-[12px] text-emerald-200">ยืนยันแล้ว</span>
+                            @elseif ($race->consentEnabled() ? $a->hasValidConsent($e) : $a->hasConfirmed())
+                                <span class="chip shrink-0 bg-emerald-400/15 px-2.5 py-1 text-[12px] text-emerald-200">{{ $race->consentEnabled() ? 'เซ็นแล้ว' : 'ยืนยันแล้ว' }}</span>
                             @else
-                                <span class="chip shrink-0 bg-white/10 px-2.5 py-1 text-[12px] text-white/60">รอยืนยัน</span>
+                                <span class="chip shrink-0 bg-white/10 px-2.5 py-1 text-[12px] text-white/60">{{ $race->consentEnabled() ? 'รอเซ็น' : 'รอยืนยัน' }}</span>
                             @endif
                         </li>
                     @endforeach
@@ -44,10 +44,10 @@
 
             <div class="flex items-start gap-3 rounded-2xl border border-brand/20 bg-brand/5 px-4 py-3 text-[14.5px] text-ink">
                 @svg('lucide-shield-check', 'mt-0.5 h-5 w-5 shrink-0 text-brand-deep')
-                <p>ตรวจข้อมูลที่ {{ $by }} กรอกให้ แก้ให้ตรงกับบัตรประชาชน แล้วยอมรับกติกาด้วยตัวเอง ที่นั่งนี้จะผูกกับบัญชี <span class="font-semibold">{{ auth()->user()->email }}</span> และคุณจะเห็น E-ticket ในบัญชีนี้</p>
+                <p>ตรวจข้อมูลที่ {{ $by }} กรอกให้ แก้ให้ตรงกับบัตรประชาชน แล้ว{{ $race->consentEnabled() ? 'อ่านกติกาและเซ็นแบบรับทราบความเสี่ยงด้วยตัวเอง' : 'ยอมรับกติกาด้วยตัวเอง' }}{{ $race->consentEnabled() && $e->isPending() ? ' เมื่อทุกคนเซ็นครบ '.$by.' จึงชำระเงินได้' : '' }} ที่นั่งนี้จะผูกกับบัญชี <span class="font-semibold">{{ auth()->user()->email }}</span> และคุณจะเห็น E-ticket ในบัญชีนี้</p>
             </div>
 
-            <form wire:submit="confirm" class="space-y-5">
+            <form x-on:submit.prevent="$wire.confirm().then(() => $nextTick(() => document.querySelector('.field-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' })))" class="space-y-5">
                 <section class="card p-5 sm:p-6">
                     @include('race.partials.athlete-form', ['prefix' => 'form', 'sizes' => $race->shirtOptions(), 'own' => true])
                     <div class="mt-5">
@@ -55,6 +55,21 @@
                     </div>
                 </section>
 
+                @if ($race->consentEnabled())
+                    @include('race.partials.rules-read', ['acceptLabel' => 'ฉันอ่านและยอมรับกติกาการแข่งขันและนโยบายการยกเลิกและคืนเงิน และรับรองตามข้อรับรองของผู้แข่ง'])
+
+                    <div class="pt-2">
+                        <h2 class="font-display text-[20px] font-extrabold leading-snug text-ink">แบบรับทราบความเสี่ยงและยืนยันเข้าร่วมการแข่งขัน</h2>
+                        <p class="mt-1 text-[14.5px] text-muted">อ่านให้จบ ติ๊กยอมรับ แล้วเซ็นชื่อของคุณ{{ $this->consentRequirement() === \App\Models\RaceConsent::SELF_GUARDIAN ? ' คุณอายุยังไม่ถึง 20 ปี ผู้ปกครองต้องเซ็นร่วมด้วย' : '' }}</p>
+                    </div>
+                    @include('race.partials.consent-sign', [
+                        'prefix' => 'consent',
+                        'requirement' => $this->consentRequirement(),
+                        'athleteName' => $this->formName(),
+                        'categoryName' => $e->category->name,
+                        'form' => $consent,
+                    ])
+                @else
                 <section class="card space-y-4 p-5" x-data="{ rules: false, waiver: false }">
                     <div>
                         <label class="flex cursor-pointer items-start gap-3 text-[14.5px] leading-relaxed text-ink">
@@ -73,10 +88,11 @@
                         <div x-show="waiver" x-cloak class="mt-3 max-h-72 overflow-y-auto rounded-2xl bg-mist/60 p-4"><div class="race-prose text-[14px]">{!! $race->waiverHtml() !!}</div></div>
                     </div>
                 </section>
+                @endif
 
                 <div class="flex justify-end">
                     <button type="submit" class="race-cta" wire:loading.attr="disabled">
-                        <span wire:loading.remove wire:target="confirm">ยืนยันการลงแข่ง</span>
+                        <span wire:loading.remove wire:target="confirm">{{ $race->consentEnabled() ? 'ยืนยันข้อมูลและเซ็น' : 'ยืนยันการลงแข่ง' }}</span>
                         <span wire:loading wire:target="confirm">กำลังบันทึก…</span>
                     </button>
                 </div>

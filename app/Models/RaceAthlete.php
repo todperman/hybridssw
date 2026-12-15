@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Enums\Gender;
 use App\Rules\ThaiPhone;
 use App\Support\RaceAthletePhoto;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 /**
@@ -90,6 +92,63 @@ class RaceAthlete extends Model
     public function acceptedByGuardian(): bool
     {
         return $this->user_id === null && $this->accepted_by_user_id !== null && $this->accepted_at !== null;
+    }
+
+    /** แบบยินยอมทุกใบของผู้แข่งคนนี้ ใหม่สุดก่อน */
+    public function consents(): HasMany
+    {
+        return $this->hasMany(RaceConsent::class)->latest('id');
+    }
+
+    /** แบบยินยอมใบที่ใช้อยู่ (ใบล่าสุดที่ยังไม่ถูกยกเลิก) */
+    public function currentConsent(): ?RaceConsent
+    {
+        return $this->consents->first(fn (RaceConsent $c) => $c->isActive());
+    }
+
+    /**
+     * ใครต้องเซ็นแบบของผู้แข่งคนนี้: ประเภทเด็ก ผู้ปกครองเซ็นแทน
+     * ประเภทผู้ใหญ่ที่อายุยังไม่ถึง 20 ปี ณ วันที่เซ็น ผู้แข่งและผู้ปกครองเซ็นร่วมกัน นอกนั้นผู้แข่งเซ็นเอง
+     */
+    public function consentRequirement(?RaceEntry $entry = null): string
+    {
+        $entry ??= $this->entry;
+
+        return self::requirementFor((bool) $entry->category?->requiresGuardian(), $this->birth_date?->toDateString());
+    }
+
+    public static function requirementFor(bool $kidsCategory, ?string $birthDate): string
+    {
+        if ($kidsCategory) {
+            return RaceConsent::GUARDIAN;
+        }
+
+        try {
+            $age = $birthDate ? (int) floor(Carbon::parse($birthDate)->startOfDay()->diffInYears(now()->startOfDay(), false)) : null;
+        } catch (\Throwable) {
+            $age = null;
+        }
+
+        return $age !== null && $age < RaceConsent::ADULT_AGE ? RaceConsent::SELF_GUARDIAN : RaceConsent::SELF;
+    }
+
+    /**
+     * เซ็นแบบยินยอมแล้วและยังใช้ได้: ผู้ลงนามครบตามที่ต้องการตอนนี้ และชื่อในแบบตรงกับชื่อผู้แข่งปัจจุบัน
+     * (เปลี่ยนชื่อหรือให้คนอื่นแข่งแทน แบบเดิมใช้ไม่ได้ ต้องเซ็นใหม่)
+     */
+    public function hasValidConsent(?RaceEntry $entry = null): bool
+    {
+        $consent = $this->currentConsent();
+
+        return $consent !== null
+            && $consent->covers($this->consentRequirement($entry))
+            && self::nameKey($consent->athlete_name) === self::nameKey($this->fullName());
+    }
+
+    /** ชื่อ-นามสกุลแบบเทียบได้ ไม่สนช่องว่างเกินและตัวพิมพ์ */
+    public static function nameKey(?string $name): string
+    {
+        return mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) $name)));
     }
 
     public static function newClaimToken(): string

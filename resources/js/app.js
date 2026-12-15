@@ -197,3 +197,160 @@ document.addEventListener('alpine:init', () => {
         },
     });
 });
+
+/**
+ * แบบรับทราบความเสี่ยงและกติกา: ต้องเลื่อนอ่านจนจบก่อนจึงติ๊กยอมรับและเซ็นได้
+ *
+ * readGate(model) ผูกกับ property ของ Livewire ที่เก็บว่าอ่านจบแล้ว (เช่น consents.0.read)
+ * ตั้งค่าแบบไม่ยิงคำขอ ($wire.set(..., false)) ค่าไปพร้อมกับคำขอถัดไป เซิร์ฟเวอร์ตรวจซ้ำตอนบันทึก
+ * กล่องที่สั้นจนไม่ต้องเลื่อนถือว่าอ่านจบ
+ */
+document.addEventListener('alpine:init', () => {
+    window.Alpine.data('readGate', (model) => ({
+        done: false,
+        pct: 0,
+
+        init() {
+            this.done = !! this.$wire.get(model);
+            this.pct = this.done ? 100 : 0;
+            this.$nextTick(() => this.check());
+        },
+
+        check() {
+            const box = this.$refs.box;
+
+            if (! box || this.done) return;
+
+            const max = box.scrollHeight - box.clientHeight;
+            this.pct = max <= 8 ? 100 : Math.min(100, Math.round((box.scrollTop / max) * 100));
+
+            if (max - box.scrollTop <= 24) this.finish();
+        },
+
+        finish() {
+            if (this.done) return;
+            this.done = true;
+            this.pct = 100;
+            this.$wire.set(model, true, false);
+        },
+    }));
+
+    /**
+     * ช่องเซ็นชื่อ: วาดด้วยนิ้ว ปากกา หรือเมาส์ ส่งเป็น PNG พื้นโปร่งใส (data URL) เข้า property ของ Livewire
+     * ความละเอียดภายในคงที่ 900×260 ไม่ขึ้นกับขนาดจอ ย่อขยายหน้าจอแล้วลายเซ็นไม่หาย
+     * ใช้กับ wire:ignore เสมอ ไม่งั้น Livewire จะล้างผืนผ้าใบทุกครั้งที่ render
+     */
+    window.Alpine.data('signaturePad', (model) => ({
+        // ต้องประกาศไว้ตรงนี้ ไม่งั้น Alpine เก็บค่าที่ตั้งใน init() ไว้ที่ x-data ชั้นนอก
+        // (เช่น readGate) แล้วช่องเซ็นสองช่องในแบบเดียวกันจะใช้ผืนผ้าใบเดียวกัน
+        canvas: null,
+        ctx: null,
+        empty: true,
+        drawing: false,
+        last: null,
+
+        init() {
+            // หาผืนผ้าใบเอง ตอน init() ของ x-data ตัว x-ref ของลูกยังไม่ถูกลงทะเบียน ($refs ยังว่าง)
+            const canvas = this.canvas = this.$el.querySelector('canvas');
+            this.ctx = canvas.getContext('2d');
+            this.ctx.lineCap = 'round';
+            this.ctx.lineJoin = 'round';
+            this.ctx.strokeStyle = '#0f2a3f';
+
+            const saved = this.$wire.get(model);
+
+            if (saved) {
+                const img = new Image();
+                img.onload = () => this.ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                img.src = saved;
+                this.empty = false;
+            }
+        },
+
+        point(e) {
+            const r = this.canvas.getBoundingClientRect();
+
+            return {
+                x: (e.clientX - r.left) * (this.canvas.width / r.width),
+                y: (e.clientY - r.top) * (this.canvas.height / r.height),
+                w: e.pressure && e.pointerType === 'pen' ? 2 + e.pressure * 4 : 4.2,
+            };
+        },
+
+        start(e) {
+            if (e.button > 0) return;
+            e.preventDefault();
+            this.canvas.setPointerCapture?.(e.pointerId);
+            this.drawing = true;
+            this.last = this.point(e);
+            // จุดเดียวก็เห็นหมึก
+            this.ctx.beginPath();
+            this.ctx.fillStyle = this.ctx.strokeStyle;
+            this.ctx.arc(this.last.x, this.last.y, this.last.w / 2, 0, Math.PI * 2);
+            this.ctx.fill();
+        },
+
+        move(e) {
+            if (! this.drawing) return;
+            e.preventDefault();
+            const p = this.point(e);
+            const mid = { x: (this.last.x + p.x) / 2, y: (this.last.y + p.y) / 2 };
+            this.ctx.lineWidth = (this.last.w + p.w) / 2;
+            this.ctx.beginPath();
+            this.ctx.moveTo(this.last.mx ?? this.last.x, this.last.my ?? this.last.y);
+            this.ctx.quadraticCurveTo(this.last.x, this.last.y, mid.x, mid.y);
+            this.ctx.stroke();
+            this.last = { ...p, mx: mid.x, my: mid.y };
+            this.empty = false;
+        },
+
+        end() {
+            if (! this.drawing) return;
+
+            // ต่อเส้นช่วงสุดท้ายจากจุดกึ่งกลางถึงจุดที่ยกนิ้ว
+            if (this.last?.mx !== undefined) {
+                this.ctx.beginPath();
+                this.ctx.moveTo(this.last.mx, this.last.my);
+                this.ctx.lineTo(this.last.x, this.last.y);
+                this.ctx.stroke();
+            }
+
+            this.drawing = false;
+            this.empty = false;
+            this.commit();
+        },
+
+        commit() {
+            this.$wire.set(model, this.empty ? '' : this.canvas.toDataURL('image/png'), false);
+        },
+
+        clear() {
+            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            this.empty = true;
+            this.commit();
+        },
+
+        /** ใช้ชื่อที่พิมพ์เป็นลายเซ็น สำหรับคนที่วาดบนจอไม่สะดวก */
+        typeName(name) {
+            name = String(name ?? '').trim();
+
+            if (! name) return;
+
+            const c = this.canvas;
+            this.ctx.clearRect(0, 0, c.width, c.height);
+            let size = 64;
+            this.ctx.fillStyle = this.ctx.strokeStyle;
+            this.ctx.textAlign = 'center';
+            this.ctx.textBaseline = 'middle';
+
+            do {
+                this.ctx.font = `italic 500 ${size}px "IBM Plex Sans Thai", "Sarabun", sans-serif`;
+                size -= 4;
+            } while (this.ctx.measureText(name).width > c.width - 80 && size > 24);
+
+            this.ctx.fillText(name, c.width / 2, c.height / 2 + 6);
+            this.empty = false;
+            this.commit();
+        },
+    }));
+});

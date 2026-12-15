@@ -96,14 +96,17 @@
                     </p>
                 @endif
                 {{-- สนับสนุนโดย: โลโก้บนพื้นขาว อ่านชัดบนภาพส่วนหัว --}}
-                @php($heroSponsors = collect($race->sponsors ?? [])->filter(fn ($sp) => filled($sp['logo'] ?? null))->take(3))
+                @php($heroSponsors = collect($race->sponsors ?? [])->filter(fn ($sp) => filled($sp['logo'] ?? null))->take(4))
                 @if ($heroSponsors->isNotEmpty())
-                    <div class="mt-7 inline-flex items-center gap-4 rounded-2xl bg-white px-4 py-2.5 shadow-xl ring-1 ring-black/5">
-                        <span class="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-muted">สนับสนุนโดย</span>
-                        <span class="h-6 w-px bg-line"></span>
-                        @foreach ($heroSponsors as $sp)
-                            <img src="{{ \App\Models\Race::imageUrl($sp['logo']) }}" alt="{{ $sp['name'] ?? '' }}" class="h-8 w-auto max-w-[150px] object-contain">
-                        @endforeach
+                    <div class="mt-7 inline-flex max-w-full flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl bg-white px-5 py-3 shadow-xl ring-1 ring-black/5">
+                        <span class="text-[12.5px] font-semibold text-muted">สนับสนุนโดย</span>
+                        <span class="hidden h-10 w-px bg-line sm:block" aria-hidden="true"></span>
+                        <span class="flex flex-wrap items-center gap-x-5 gap-y-2">
+                            @foreach ($heroSponsors as $sp)
+                                <img src="{{ \App\Models\Race::imageUrl($sp['logo']) }}" alt="{{ $sp['name'] ?? '' }}" title="{{ $sp['name'] ?? '' }}"
+                                     style="{{ \App\Support\LogoSize::style($sp['logo'], 60, 136) }}" class="max-w-full object-contain">
+                            @endforeach
+                        </span>
                     </div>
                 @endif
             </div>
@@ -156,16 +159,15 @@
             </div>
         </div>
 
-        {{-- ตัวเลขสั้น ๆ ของงาน --}}
+        {{-- ตัวเลขสั้น ๆ ของงาน (ไม่บอกจำนวนรับ เจ้าของงานให้ซ่อนไว้หลังบ้าน 15 ธ.ค. 2569) --}}
         <div class="relative border-t border-white/10 bg-[#041c28]/70 backdrop-blur-md">
-            <div class="mx-auto grid max-w-6xl grid-cols-2 divide-white/10 px-4 sm:px-6 md:grid-cols-4 md:divide-x">
+            <div class="mx-auto grid max-w-6xl grid-cols-3 divide-x divide-white/10 px-2 sm:px-6">
                 @foreach ([
                     [$race->totalRunKm(), 'กม.', 'วิ่งรวม แบ่ง '.count($race->stationList()).' ช่วง'],
                     [count($race->stationList()), 'สถานี', 'วิ่ง '.$race->runLabel().' ก่อนเข้าทุกสถานี'],
                     [$cards->count(), 'ประเภท', $cards->map(fn ($c) => $c['category']->formatLabel())->unique()->implode(' และ ')],
-                    [$capacity ? number_format($capacity) : '-', 'ที่', 'รับรวมทั้งงาน ทีมคู่นับเป็น 1 ที่'],
                 ] as [$num, $unit, $label])
-                    <div class="px-2 py-5 md:px-6">
+                    <div class="px-3 py-5 md:px-6">
                         <p class="font-display text-[28px] font-extrabold leading-none text-white">{{ $num }} <span class="text-[14px] font-semibold text-brand-light">{{ $unit }}</span></p>
                         <p class="mt-1.5 text-[13px] text-white/60">{{ $label }}</p>
                     </div>
@@ -229,18 +231,6 @@
                 <div class="flex flex-col items-start gap-2 sm:items-end">
                     @if ($race->registration_closes_at && $state === 'open')
                         <span class="chip bg-mist px-3 py-1.5 text-[13px] text-ink">ปิดรับสมัคร {{ \App\Support\ThaiDate::shortTime($race->registration_closes_at) }}</span>
-                    @endif
-                    {{-- ที่ว่างรวมทั้งงาน หนึ่งใบสมัครนับหนึ่งที่ --}}
-                    @if ($race->capacity)
-                        <div class="w-56">
-                            <div class="flex justify-between text-[12.5px] text-muted">
-                                <span>{{ $raceLeft > 0 ? 'เหลือ '.number_format($raceLeft).' ที่' : 'รับครบแล้ว' }}</span>
-                                <span>รับรวม {{ number_format($race->capacity) }}</span>
-                            </div>
-                            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-track">
-                                <div class="h-full rounded-full bg-gradient-to-r from-brand-dark to-brand-light" style="width: {{ min(100, round(($race->capacity - $raceLeft) / $race->capacity * 100)) }}%"></div>
-                            </div>
-                        </div>
                     @endif
                 </div>
             </div>
@@ -457,17 +447,31 @@
 
         {{-- ผู้สนับสนุน --}}
         @if ($race->sponsors)
-            <section class="rounded-[28px] border border-line bg-white/85 px-6 py-9 text-center shadow-soft sm:px-10">
-                <p class="race-kicker text-muted">สนับสนุนโดย</p>
-                <div class="mt-6 flex flex-wrap items-start justify-center gap-x-14 gap-y-8">
+            {{-- โลโก้ทุกรายอยู่ในช่องขนาดเท่ากัน พื้นขาว สีจริงของโลโก้ ตราวงกลมกับโลโก้แนวนอนจึงดูหนักเท่ากัน --}}
+            <section aria-labelledby="sponsors-heading" class="rounded-[28px] border border-line bg-white/85 px-5 py-10 shadow-soft sm:px-10">
+                <div class="text-center">
+                    <h2 id="sponsors-heading" class="font-display text-[22px] font-extrabold text-ink">ผู้สนับสนุน</h2>
+                    <p class="mt-1 text-[14.5px] text-muted">ขอบคุณทุกหน่วยงานที่ร่วมทำให้ {{ $race->title() }} เกิดขึ้น</p>
+                </div>
+                <ul class="mt-7 flex flex-wrap justify-center gap-4">
                     @foreach ($race->sponsors as $sp)
                         @php($logo = \App\Models\Race::imageUrl($sp['logo'] ?? null))
-                        @if (filled($sp['url'] ?? null))<a href="{{ $sp['url'] }}" target="_blank" rel="noopener" class="group flex flex-col items-center gap-3">@else<span class="flex flex-col items-center gap-3">@endif
-                            @if ($logo)<img src="{{ $logo }}" alt="{{ $sp['name'] ?? '' }}" class="h-14 w-auto max-w-[260px] object-contain transition group-hover:scale-[1.03]" loading="lazy">@endif
-                            <span class="{{ $logo ? 'text-[13.5px] text-muted group-hover:text-ink' : 'font-display text-[18px] font-bold text-ink' }}">{{ $sp['name'] ?? '' }}</span>
-                        @if (filled($sp['url'] ?? null))</a>@else</span>@endif
+                        @php($link = filled($sp['url'] ?? null))
+                        <li class="w-[calc(50%-0.5rem)] sm:w-[240px]">
+                            <{{ $link ? 'a' : 'div' }} @if ($link) href="{{ $sp['url'] }}" target="_blank" rel="noopener" @endif
+                                @class(['flex h-full flex-col items-center rounded-2xl border border-line bg-white px-4 pb-4 pt-5 text-center', 'transition hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep/40' => $link])>
+                                <span class="flex h-[136px] w-full items-center justify-center">
+                                    @if ($logo)
+                                        <img src="{{ $logo }}" alt="" style="{{ \App\Support\LogoSize::style($sp['logo'], 132, 192) }}" class="max-w-full object-contain" loading="lazy">
+                                    @else
+                                        <span class="font-display text-[18px] font-bold text-ink">{{ $sp['name'] ?? '' }}</span>
+                                    @endif
+                                </span>
+                                <span class="mt-3 text-[13px] leading-snug text-muted">{{ $sp['name'] ?? '' }}</span>
+                            </{{ $link ? 'a' : 'div' }}>
+                        </li>
                     @endforeach
-                </div>
+                </ul>
             </section>
         @endif
 
@@ -502,7 +506,7 @@
             <div class="relative flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
                 <div>
                     <p class="race-wordmark text-[32px] sm:text-[44px]">พร้อมไหม?</p>
-                    <p class="mt-2 max-w-lg text-[15.5px] text-white/75">อ่านกติกาให้เข้าใจก่อนสมัคร สมัครแล้วชำระภายใน {{ $race->hold_minutes }} นาทีเพื่อยืนยันที่ของคุณ</p>
+                    <p class="mt-2 max-w-lg text-[15.5px] text-white/75">{{ $race->consentEnabled() ? 'อ่านกติกาและแบบรับทราบความเสี่ยงให้เข้าใจ ผู้แข่งทุกคนเซ็นของตัวเองบนหน้าจอ แล้วชำระภายใน '.$race->hold_minutes.' นาทีเพื่อยืนยันที่ของคุณ' : 'อ่านกติกาให้เข้าใจก่อนสมัคร สมัครแล้วชำระภายใน '.$race->hold_minutes.' นาทีเพื่อยืนยันที่ของคุณ' }}</p>
                 </div>
                 <div class="flex flex-wrap gap-3">
                     @if ($state === 'open')

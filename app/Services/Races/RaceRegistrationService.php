@@ -3,6 +3,7 @@
 namespace App\Services\Races;
 
 use App\Enums\Gender;
+use App\Enums\PaymentStatus;
 use App\Enums\RaceEntryStatus;
 use App\Exceptions\RaceException;
 use App\Models\AuditLog;
@@ -23,12 +24,21 @@ use Illuminate\Support\Facades\DB;
  * - ที่ของแต่ละประเภทไม่เกินจำนวนรับ: ล็อกแถวประเภทไว้ระหว่างนับและสร้างใบสมัคร คนกดพร้อมกันได้ที่สุดท้ายคนเดียว
  * - ราคาและส่วนลดคำนวณใหม่ในระบบตอนบันทึกเสมอ ไม่เชื่อยอดจากหน้าเว็บ แล้วเก็บไว้ที่ใบสมัคร แก้ราคาทีหลังไม่กระทบ
  * - หนึ่งคน (บัญชีหรืออีเมล) มีชื่อลงแข่งในใบที่ยังใช้งานได้เพียงใบเดียวต่องาน
- * - สมัครให้คนอื่นได้ (ครอบครัว เพื่อน ลูกทีม) แต่ค้างชำระได้ทีละใบ ต้องชำระหรือรอหมดเวลาก่อนสมัครใบถัดไป
+ * - สมัครให้คนอื่นได้ (ครอบครัว เพื่อน ลูกทีม) หลายใบต่อเนื่อง ไม่ต้องชำระใบก่อนให้เสร็จ
+ *   แต่ถือใบที่ยังไม่เสร็จพร้อมกันได้ไม่เกิน MAX_UNPAID ใบ กันกันที่ไว้มากเกิน
  * - ผู้แข่งที่ไม่ใช่เจ้าของบัญชีผู้สมัครต้องเปิดลิงก์ยืนยันข้อมูลและยอมรับกติกาด้วยตนเอง
+ * - ผู้แข่งทุกคนเซ็นแบบรับทราบความเสี่ยงของตัวเองครบก่อนชำระ (ประเภทเด็กผู้ปกครองเซ็นแทน) ดู RaceConsentService
+ *   ใบที่ยังรอคนอื่นเซ็นกันที่ไว้นานกว่า (consent_hold_hours) ให้เวลาคู่เปิดลิงก์มาเซ็น
  */
 class RaceRegistrationService
 {
-    public function __construct(protected RaceNotifier $notify) {}
+    /**
+     * ใบที่ยังไม่เสร็จ (รอเซ็นหรือรอชำระ) ที่ผู้สมัครหนึ่งคนถือไว้พร้อมกันได้ต่องาน
+     * สมัครให้คนอื่นหลายใบได้โดยไม่ต้องชำระใบก่อนให้เสร็จ แต่ไม่ให้กันที่ไว้มากเกินจนคนอื่นสมัครไม่ได้
+     */
+    public const MAX_UNPAID = 5;
+
+    public function __construct(protected RaceNotifier $notify, protected RaceConsentService $consents) {}
 
     /**
      * ราคาที่ผู้สมัครจะจ่าย ใช้ทั้งแสดงในหน้าสมัครและตอนบันทึกจริง
@@ -68,6 +78,9 @@ class RaceRegistrationService
      *
      * @param  array<int, array<string, mixed>>  $athletes  ข้อมูลผู้แข่งเรียงตามลำดับ ประเภทคู่ต้องครบทั้งสองคน
      * @param  bool  $registrantRaces  ผู้สมัครลงแข่งเองเป็นคนแรก (false = สมัครให้คนอื่นทั้งหมด)
+     * @param  array<int, array<string, mixed>>  $consents  แบบยินยอมที่เซ็นในหน้าสมัคร ตามลำดับผู้แข่ง
+     *                                                      (ของผู้สมัครเอง หรือผู้ปกครองเซ็นแทนเด็ก ของคนอื่นไม่รับ ต้องเซ็นเองผ่านลิงก์)
+     * @param  array{ip?: ?string, user_agent?: ?string}  $context
      */
     public function register(
         RaceCategory $category,
@@ -76,6 +89,8 @@ class RaceRegistrationService
         ?string $teamName = null,
         ?string $couponCode = null,
         bool $registrantRaces = true,
+        array $consents = [],
+        array $context = [],
     ): RaceEntry {
         $race = $category->race;
 
@@ -114,16 +129,16 @@ class RaceRegistrationService
             $this->assertNotOwnEmail($user, $athletes, $registrantRaces);
         }
 
-        $entry = DB::transaction(function () use ($category, $race, $user, $athletes, $teamName, $couponCode, $registrantRaces, $guardian) {
+        $entry = DB::transaction(function () use ($category, $race, $user, $athletes, $teamName, $couponCode, $registrantRaces, $guardian, $consents, $context) {
             // ล็อกแถวงานไว้ก่อน ทุกประเภทใช้ยอดรับรวมเดียวกัน คนที่สมัครพร้อมกันคนละประเภทต้องรอกัน
             $race = Race::whereKey($race->id)->lockForUpdate()->firstOrFail();
             // ล็อกประเภทนี้ไว้ คนอื่นที่สมัครประเภทเดียวกันพร้อมกันต้องรอจนเรานับและบันทึกเสร็จ
             $category = RaceCategory::whereKey($category->id)->lockForUpdate()->firstOrFail();
-            // ล็อกแถวผู้ใช้ไว้ด้วย กันกดสมัครสองแท็บพร้อมกันแล้วได้ใบค้างชำระสองใบ
+            // ล็อกแถวผู้ใช้ไว้ด้วย กันกดสมัครหลายแท็บพร้อมกันแล้วนับใบค้างพลาด
             User::whereKey($user->id)->lockForUpdate()->first();
 
-            if ($unpaid = $race->unpaidEntryBy($user)) {
-                throw new RaceException('คุณมีใบสมัคร '.$unpaid->reference.' ที่ยังไม่ได้ชำระ ชำระหรือรอให้หมดเวลาก่อนสมัครใบถัดไป');
+            if ($race->unpaidEntriesBy($user)->count() >= self::MAX_UNPAID) {
+                throw new RaceException('คุณมีใบสมัครที่ยังรอเซ็นแบบหรือรอชำระ '.self::MAX_UNPAID.' ใบแล้ว ชำระหรือยกเลิกใบเดิมก่อนสมัครใบถัดไป');
             }
 
             if ($registrantRaces && ($other = $race->athleteEntryFor($user))) {
@@ -156,7 +171,8 @@ class RaceRegistrationService
                 'user_id' => $user->id,
                 'reference' => RaceEntry::newReference($race),
                 'team_name' => $category->isTeam() && filled($teamName) ? trim($teamName) : null,
-                'status' => $free ? RaceEntryStatus::Confirmed : RaceEntryStatus::PendingPayment,
+                // ยืนยันได้เมื่อทุกคนเซ็นแบบยินยอมครบด้วย ตรวจหลังบันทึกผู้แข่งด้านล่าง
+                'status' => RaceEntryStatus::PendingPayment,
                 'source' => RaceEntry::SOURCE_ONLINE,
                 'price_tier' => $quote['tier'],
                 'base_price' => $quote['base'],
@@ -164,7 +180,7 @@ class RaceRegistrationService
                 'discount_amount' => $quote['discount'],
                 'amount' => max(0, $quote['amount']),
                 'hold_expires_at' => now()->addMinutes(max(5, (int) $race->hold_minutes)),
-                'confirmed_at' => $free ? now() : null,
+                'confirmed_at' => null,
             ]);
 
             foreach ($athletes as $i => $data) {
@@ -172,7 +188,7 @@ class RaceRegistrationService
                 // ยอมรับกติกาแล้วตอนสมัคร: ผู้สมัครที่ลงแข่งเอง หรือผู้ปกครองยอมรับแทนเด็ก
                 $accepted = $self || $guardian;
 
-                $entry->athletes()->create($this->athleteAttributes($data) + [
+                $athlete = $entry->athletes()->create($this->athleteAttributes($data) + [
                     'position' => $i + 1,
                     'user_id' => $self ? $user->id : null,
                     'claim_token' => $accepted ? null : RaceAthlete::newClaimToken(),
@@ -180,24 +196,46 @@ class RaceRegistrationService
                     'accepted_at' => $accepted ? now() : null,
                     'accepted_by_user_id' => $accepted ? $user->id : null,
                 ]);
+
+                // แบบยินยอมที่เซ็นในหน้าสมัคร: ของผู้สมัครเอง หรือผู้ปกครองเซ็นแทนเด็ก
+                if ($accepted && $race->consentEnabled() && ! empty($consents[$i])) {
+                    $this->consents->record($entry->setRelation('race', $race)->setRelation('category', $category), $athlete, $consents[$i], $user, $context);
+                }
             }
+
+            $entry->load('athletes.consents');
+            $complete = $entry->consentsComplete();
+
+            $entry->update($free && $complete
+                ? ['status' => RaceEntryStatus::Confirmed, 'confirmed_at' => now()]
+                // ยังรอคนอื่นเซ็น: กันที่ไว้นานพอให้เขาเปิดลิงก์มาเซ็น แล้วค่อยชำระ
+                : ['hold_expires_at' => now()->addMinutes($complete ? max(5, (int) $race->hold_minutes) : $race->consentHoldMinutes())]);
 
             return $entry;
         });
 
         $entry->load('race', 'category', 'athletes')->refreshAgeGroup();
 
-        // อีเมลขั้นแรก: ใบฟรียืนยันทันที ใบที่ต้องจ่ายได้อีเมล "รอชำระ" พร้อมเวลาที่กันที่ไว้
-        $fresh = $entry->fresh(['race', 'category', 'athletes', 'user']);
-        $entry->isConfirmed() ? $this->notify->confirmed($fresh) : $this->notify->submitted($fresh);
+        // อีเมลขั้นแรก: ใบฟรีที่เซ็นครบยืนยันทันที นอกนั้นได้อีเมล "รอชำระ" หรือ "รอเซ็น" พร้อมเวลาที่กันที่ไว้
+        // ใบที่รอคนอื่นเซ็น ส่งลิงก์ให้เขาเซ็นทันที ไม่ต้องรอชำระก่อน
+        $fresh = $entry->fresh(['race', 'category', 'athletes.consents', 'user']);
+        $fresh->isConfirmed() ? $this->notify->confirmed($fresh) : $this->notify->submitted($fresh);
+
+        if ($fresh->awaitingConsent()) {
+            $this->notify->inviteAthletes($fresh);
+        }
 
         return $entry;
     }
 
-    /** ผู้แข่งเปิดลิงก์ของตัวเอง: ผูกบัญชี ตรวจข้อมูลของตัวเอง และยอมรับกติกา */
-    public function claim(RaceAthlete $athlete, User $user, array $data): RaceAthlete
+    /**
+     * ผู้แข่งเปิดลิงก์ของตัวเอง: ผูกบัญชี ตรวจข้อมูลของตัวเอง ยอมรับกติกา และเซ็นแบบรับทราบความเสี่ยง
+     *
+     * @param  array<string, mixed>  $consent  แบบยินยอมที่เซ็นในหน้านี้ (ต้องมีถ้างานตั้งแบบยินยอมไว้)
+     */
+    public function claim(RaceAthlete $athlete, User $user, array $data, array $consent = [], array $context = []): RaceAthlete
     {
-        $claimed = DB::transaction(function () use ($athlete, $user, $data) {
+        $claimed = DB::transaction(function () use ($athlete, $user, $data, $consent, $context) {
             $entry = RaceEntry::whereKey($athlete->race_entry_id)->lockForUpdate()->with('race', 'category', 'athletes')->firstOrFail();
             $athlete = $entry->athletes->firstWhere('id', $athlete->id);
 
@@ -236,11 +274,21 @@ class RaceRegistrationService
                 'accepted_by_user_id' => $user->id,
             ]);
 
+            if ($entry->race->consentEnabled()) {
+                if (! $consent) {
+                    throw new RaceException('อ่านและเซ็นแบบรับทราบความเสี่ยงก่อนยืนยัน');
+                }
+
+                $this->consents->record($entry, $athlete, $consent, $user, $context);
+            }
+
             $entry->load('athletes')->refreshAgeGroup();
 
             return $athlete;
         });
 
+        // เซ็นครบทั้งใบ: ใบฟรียืนยันเลย ใบที่ต้องชำระขยายเวลาชำระ อีเมลถึงผู้สมัครไปกับ athleteAccepted() ด้านล่าง
+        $this->consents->afterSigned($claimed->entry, notifyOwner: false);
         $this->notify->athleteAccepted($claimed->fresh(['entry']));
 
         return $claimed;
@@ -303,6 +351,11 @@ class RaceRegistrationService
         // แก้อีเมลของผู้แข่งที่ยังไม่ยืนยัน: ลิงก์เดิมอาจส่งไปผิดคน จึงออกลิงก์ใหม่และส่งไปที่อีเมลใหม่
         $newLink = $handover || ($athlete->claim_token !== null && $athlete->user_id === null && $emailChanged);
 
+        if ($handover) {
+            // คนใหม่แข่งแทน แบบยินยอมของคนเดิมใช้ไม่ได้ คนใหม่เซ็นของตัวเองผ่านลิงก์
+            $athlete->consents()->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_by_user_id' => $actor->id, 'revoke_reason' => 'ให้คนอื่นแข่งแทน']);
+        }
+
         $athlete->update($attributes
             + ($newLink ? ['claim_token' => RaceAthlete::newClaimToken()] : [])
             + ($handover ? ['user_id' => null, 'rules_version' => null, 'accepted_at' => null, 'accepted_by_user_id' => null] : [])
@@ -331,6 +384,32 @@ class RaceRegistrationService
     protected static function nameKey(array $a): string
     {
         return mb_strtolower(preg_replace('/\s+/u', ' ', trim(($a['first_name'] ?? '').' '.($a['last_name'] ?? ''))));
+    }
+
+    /**
+     * ผู้สมัครยกเลิกใบของตัวเองที่ยังไม่ได้ชำระ คืนที่ให้คนอื่นทันที (ใบที่ชำระแล้วยกเลิกเองไม่ได้)
+     * มีรายการชำระที่ค้างอยู่ (เช่น QR ที่ยังไม่หมดอายุ) ห้ามยกเลิก กันจ่ายเงินเข้ามาหลังยกเลิก
+     */
+    public function withdraw(RaceEntry $entry, User $user): void
+    {
+        DB::transaction(function () use ($entry, $user) {
+            $e = RaceEntry::whereKey($entry->id)->lockForUpdate()->with('payments')->firstOrFail();
+
+            if (! $e->isOwnedBy($user) || $e->status !== RaceEntryStatus::PendingPayment) {
+                throw new RaceException('ยกเลิกได้เฉพาะใบของคุณที่ยังไม่ได้ชำระ');
+            }
+
+            // รายการที่อาจยังจ่ายเข้ามาได้: QR ที่ยังไม่หมดอายุ หรือรายการอื่นที่เพิ่งเริ่มไม่เกิน 30 นาที
+            $live = fn ($p) => $p->status === PaymentStatus::Pending && filled($p->provider_charge_id)
+                && (isset($p->payload['expires_at']) ? now()->lt($p->payload['expires_at']) : $p->created_at?->gt(now()->subMinutes(30)));
+
+            if ($e->payments->contains($live)) {
+                throw new RaceException('ใบนี้มีรายการชำระที่ค้างอยู่ ถ้าสแกนหรือจ่ายไปแล้วรอสักครู่ให้ระบบยืนยัน ถ้ายังไม่ได้จ่าย รอให้ QR หมดอายุก่อนแล้วค่อยยกเลิก');
+            }
+
+            $e->update(['status' => RaceEntryStatus::Cancelled, 'cancelled_at' => now(), 'cancel_reason' => 'ผู้สมัครยกเลิกก่อนชำระ']);
+            AuditLog::record('race_entry.withdrawn', $e, ['status' => RaceEntryStatus::PendingPayment->value], ['status' => RaceEntryStatus::Cancelled->value], 'ผู้สมัครยกเลิกก่อนชำระ', $user);
+        });
     }
 
     /** ปิดใบที่หมดเวลาชำระ คืนที่ให้คนอื่น */

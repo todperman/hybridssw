@@ -4,6 +4,7 @@ namespace App\Filament\Resources\RaceEntries\Schemas;
 
 use App\Models\Race;
 use App\Models\RaceAthlete;
+use App\Models\RaceConsent;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
 use App\Rules\ThaiPhone;
@@ -61,6 +62,29 @@ class RaceEntryInfolist
                                 ->helperText(fn (RaceAthlete $record) => $record->genderLabel().' · อายุ '.$record->ageOn($record->entry->race->event_starts_at ?? now()).' ปี ณ วันแข่ง'),
                             TextEntry::make('email')->label('ติดต่อ')->placeholder('ไม่มีอีเมล (เด็ก)')->helperText(fn (RaceAthlete $record) => ThaiPhone::format($record->phone))->copyable(),
                             TextEntry::make('emergency_name')->label('ผู้ติดต่อฉุกเฉิน')->helperText(fn (RaceAthlete $record) => ThaiPhone::format($record->emergency_phone)),
+                            TextEntry::make('consent_status')->label('แบบรับทราบความเสี่ยง')
+                                ->visible(fn (RaceAthlete $record) => $record->entry->race->consentEnabled())
+                                ->state(function (RaceAthlete $record) {
+                                    $c = $record->currentConsent();
+
+                                    return match (true) {
+                                        $record->hasValidConsent() => $c->reference.' · '.($c->isPaper() ? 'แบบกระดาษ' : 'เซ็นออนไลน์'),
+                                        $c !== null => 'ต้องเซ็นใหม่ (ชื่อหรืออายุเปลี่ยน)',
+                                        default => 'ยังไม่เซ็น',
+                                    };
+                                })
+                                ->helperText(function (RaceAthlete $record) {
+                                    $c = $record->currentConsent();
+
+                                    return $c ? $c->signedByLabel().' · '.$c->signed_at->format('d/m/Y H:i') : match ($record->consentRequirement()) {
+                                        RaceConsent::GUARDIAN => 'ผู้ปกครองเซ็นแทน',
+                                        RaceConsent::SELF_GUARDIAN => 'อายุยังไม่ถึง 20 ปี เซ็นร่วมกับผู้ปกครอง',
+                                        default => 'ผู้แข่งเซ็นเอง',
+                                    };
+                                })
+                                ->url(fn (RaceAthlete $record) => $record->currentConsent()?->url(), shouldOpenInNewTab: true)
+                                ->color(fn (RaceAthlete $record) => $record->hasValidConsent() ? 'success' : 'warning')
+                                ->icon(fn (RaceAthlete $record) => $record->hasValidConsent() ? 'heroicon-o-check-badge' : 'heroicon-o-clock'),
                             TextEntry::make('accepted_at')->label('ยอมรับกติกา')
                                 ->formatStateUsing(fn (RaceAthlete $record) => 'ฉบับที่ '.$record->rules_version.' · '.$record->accepted_at?->format('d/m/Y H:i')
                                     .($record->acceptedByGuardian() ? ' · ผู้ปกครองยอมรับแทน' : ''))

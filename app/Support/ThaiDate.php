@@ -29,6 +29,12 @@ class ThaiDate
         return $date ? $date->day.' '.self::SHORT[$date->month - 1].' '.substr((string) ($date->year + 543), -2) : '';
     }
 
+    /** 16 ธันวาคม 2569 เวลา 14:05:09 น. (ใช้ในเอกสารที่เซ็น ต้องระบุถึงวินาที) */
+    public static function longTime(?CarbonInterface $date): string
+    {
+        return $date ? self::long($date, false).' เวลา '.$date->format('H:i:s').' น.' : '';
+    }
+
     /** 14 มี.ค. 70 · 18:00 น. */
     public static function shortTime(?CarbonInterface $date): string
     {

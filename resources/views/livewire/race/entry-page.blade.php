@@ -4,6 +4,8 @@
     @php($pending = $e->status === \App\Enums\RaceEntryStatus::PendingPayment && $e->hold_expires_at?->isFuture())
     @php($payer = $this->isPayer())
     @php($live = in_array($e->status, [\App\Enums\RaceEntryStatus::PendingPayment, \App\Enums\RaceEntryStatus::Confirmed], true))
+    @php($consentOn = $race->consentEnabled())
+    @php($waiting = $pending && $consentOn && $e->awaitingConsent())
 
     <section class="race-night text-white">
         <div class="mx-auto max-w-3xl px-4 pb-8 pt-8 sm:px-6">
@@ -15,14 +17,14 @@
                     'bg-emerald-400 text-emerald-950' => $e->isConfirmed(),
                     'bg-accent text-ink' => $e->isPending(),
                     'bg-white/15 text-white' => ! $e->isConfirmed() && ! $e->isPending(),
-                ])>{{ $e->status->label() }}</span>
+                ])>{{ $waiting ? 'รอเซ็นแบบยินยอม' : $e->status->label() }}</span>
             </div>
             <p class="mt-1.5 text-[14.5px] text-white/70">ใบสมัคร <span class="font-mono font-semibold text-white">{{ $e->reference }}</span> · {{ $e->category->name }}{{ $e->age_group ? ' · กลุ่มอายุ '.$e->ageGroupText() : '' }}{{ $e->team_name ? ' · ทีม '.$e->team_name : '' }}</p>
             <p class="mt-1 text-[15px] font-semibold text-white">{{ $e->athleteNames() }}</p>
         </div>
     </section>
 
-    <div class="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6" @if ($pending) wire:poll.5s="refreshStatus" @endif>
+    <div class="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6" @if ($waiting) wire:poll.10s="refreshStatus" @elseif ($pending) wire:poll.5s="refreshStatus" @endif>
         @if ($flash)
             <div class="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[14.5px] text-emerald-800">@svg('lucide-circle-check-big', 'mt-0.5 h-5 w-5 shrink-0') <span>{{ $flash }}</span></div>
         @endif
@@ -30,23 +32,32 @@
             <div class="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[14.5px] text-red-800" role="alert">@svg('lucide-circle-alert', 'mt-0.5 h-5 w-5 shrink-0') <span>{{ $error }}</span></div>
         @endif
 
+        {{-- รอผู้แข่งเซ็นแบบยินยอมให้ครบก่อน ช่องชำระเงินจึงเปิด --}}
+        @if ($waiting)
+            @include('livewire.race.partials.entry-consents', ['waiting' => true])
+
+            @if ((float) $e->amount > 0)
+                <section class="flex items-center justify-between gap-3 rounded-[24px] border border-dashed border-line bg-white/60 px-5 py-4 text-[14.5px]">
+                    <span class="flex items-center gap-2.5 text-muted">@svg('lucide-lock', 'h-4 w-4 shrink-0') ชำระเงินได้เมื่อทุกคนเซ็นครบ</span>
+                    <span class="font-display text-[18px] font-bold text-ink">฿{{ number_format((float) $e->amount, 2) }}</span>
+                </section>
+            @endif
+
+            @if ($payer)
+                <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-[13px] text-muted">
+                    <span>ไม่ต้องการใบนี้แล้ว ยกเลิกเพื่อปล่อยที่ให้คนอื่นได้ทันที</span>
+                    <button type="button" wire:click="withdraw" wire:confirm="ยกเลิกใบสมัคร {{ $e->reference }}? ที่จะถูกปล่อยให้คนอื่นทันที และกู้คืนไม่ได้"
+                            wire:loading.attr="disabled" wire:target="withdraw" class="font-semibold text-red-700 hover:underline disabled:opacity-60">ยกเลิกใบสมัครนี้</button>
+                </div>
+            @endif
+        @endif
+
         {{-- รอชำระเงิน --}}
-        @if ($pending)
+        @if ($pending && ! $waiting)
             <section class="card overflow-hidden">
                 <div class="card-head flex items-center justify-between gap-3">
                     <h2 class="font-display text-[17px] font-bold text-grad">ชำระเงินเพื่อยืนยันที่ของคุณ</h2>
-                    <span x-data="{
-                              end: {{ $e->hold_expires_at->getTimestampMs() }},
-                              left: '',
-                              tick() {
-                                  const s = Math.max(0, Math.floor((this.end - Date.now()) / 1000));
-                                  this.left = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-                              },
-                          }"
-                          x-init="tick(); setInterval(() => tick(), 1000)"
-                          class="chip bg-accent-light font-display text-sm tabular-nums text-accent-ink">
-                        เหลือ <span class="ml-1" x-text="left"></span>
-                    </span>
+                    @include('livewire.race.partials.hold-countdown', ['until' => $e->hold_expires_at])
                 </div>
                 <div class="space-y-4 p-4 sm:p-5">
                     <div class="flex items-baseline justify-between">
@@ -214,6 +225,14 @@
                         <p class="rounded-xl bg-mist/60 px-4 py-3 text-sm text-muted">รอ {{ $e->user->displayName() }} ชำระเงิน หน้านี้จะอัปเดตเองเมื่อชำระสำเร็จ</p>
                     @endif
 
+                    @if ($payer)
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[13px] text-muted">
+                            <span>ไม่ต้องการใบนี้แล้ว ยกเลิกเพื่อปล่อยที่ให้คนอื่นได้ทันที</span>
+                            <button type="button" wire:click="withdraw" wire:confirm="ยกเลิกใบสมัคร {{ $e->reference }}? ที่จะถูกปล่อยให้คนอื่นทันที และกู้คืนไม่ได้"
+                                    wire:loading.attr="disabled" wire:target="withdraw" class="font-semibold text-red-700 hover:underline disabled:opacity-60">ยกเลิกใบสมัครนี้</button>
+                        </div>
+                    @endif
+
                     <p class="border-t border-line pt-3 text-[12px] leading-relaxed text-muted">
                         ราคาเป็นสกุลเงินบาท (THB) · ประมวลผลการชำระเงินโดยผู้ให้บริการรับชำระเงิน ข้อมูลบัตรไม่ผ่านเซิร์ฟเวอร์ของเรา ·
                         การชำระเงินถือว่ายอมรับ<a href="{{ route('race.rules', $race->slug) }}#refund" target="_blank" class="text-brand-deep underline">กติกาและนโยบายการยกเลิกและคืนเงินของงานแข่ง</a>
@@ -349,7 +368,13 @@
                                         @if ($a->user_id === auth()->id())
                                             <span class="chip bg-mist text-muted">คุณ</span>
                                         @endif
-                                        @if ($a->acceptedByGuardian())
+                                        @if ($consentOn && $live)
+                                            @if ($a->hasValidConsent($e))
+                                                <span class="chip bg-emerald-50 text-emerald-700">@svg('lucide-check', 'h-3.5 w-3.5') {{ $a->acceptedByGuardian() ? 'ผู้ปกครองเซ็นแล้ว' : 'เซ็นแล้ว' }}</span>
+                                            @else
+                                                <a href="#consents" class="chip bg-accent-light text-accent-ink hover:underline">รอเซ็นแบบยินยอม</a>
+                                            @endif
+                                        @elseif ($a->acceptedByGuardian())
                                             <span class="chip bg-emerald-50 text-emerald-700">@svg('lucide-check', 'h-3.5 w-3.5') ผู้ปกครองยืนยันแล้ว</span>
                                         @elseif ($a->hasConfirmed())
                                             <span class="chip bg-emerald-50 text-emerald-700">@svg('lucide-check', 'h-3.5 w-3.5') ยืนยันแล้ว</span>
@@ -363,7 +388,7 @@
                                     @endif
                                     <p class="text-[13.5px] text-muted">{{ $e->category->requiresGuardian() ? 'ผู้ปกครอง' : 'ฉุกเฉิน' }}: {{ $a->emergency_name }} {{ $a->emergency_phone }}</p>
 
-                                    @if ($live && $a->claimUrl() && $payer)
+                                    @if ($live && $a->claimUrl() && $payer && ! $consentOn)
                                         <div class="mt-3 rounded-2xl bg-mist/60 p-3.5">
                                             <p class="text-[13.5px] text-ink">
                                                 ให้ {{ $a->first_name }} เปิดลิงก์นี้ เข้าสู่ระบบหรือสร้างบัญชี แล้วยืนยันข้อมูลและยอมรับกติกาด้วยตนเอง
@@ -390,6 +415,11 @@
                 @endforeach
             </div>
         </section>
+
+        {{-- แบบรับทราบความเสี่ยงของใบที่ชำระแล้ว หรือที่เซ็นครบแล้ว --}}
+        @if ($consentOn && $live && ! $waiting)
+            @include('livewire.race.partials.entry-consents', ['waiting' => false])
+        @endif
 
         {{-- การชำระ --}}
         @if ($paid = $e->paidPayment())

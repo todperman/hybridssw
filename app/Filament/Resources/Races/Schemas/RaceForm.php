@@ -106,6 +106,8 @@ class RaceForm
                     TextInput::make('name_change_limit')->label('เปลี่ยนชื่อผู้แข่งได้')->numeric()->minValue(0)->maxValue(5)->suffix('ครั้งต่อคน')->default(1)->required()
                         ->helperText('หลังชำระแล้วผู้แข่งเปลี่ยนชื่อเองได้กี่ครั้ง รวมถึงให้คนอื่นแข่งแทน 0 = เปลี่ยนไม่ได้ (ผู้สมัครยกเลิกเองไม่ได้)'),
                     TextInput::make('hold_minutes')->label('กันที่ระหว่างรอชำระ')->numeric()->minValue(10)->maxValue(1440)->suffix('นาที')->default(30)->required(),
+                    TextInput::make('consent_hold_hours')->label('กันที่ระหว่างรอผู้แข่งเซ็นแบบยินยอม')->numeric()->minValue(1)->maxValue(168)->suffix('ชั่วโมง')->default(24)->required()
+                        ->helperText('ใบที่ยังรอคู่หรือคนที่สมัครให้เซ็น เซ็นครบแล้วต้องชำระภายในเวลากันที่ปกติ'),
                     TextInput::make('min_age')->label('อายุขั้นต่ำ ณ วันแข่ง')->numeric()->minValue(0)->maxValue(99)->suffix('ปี')->default(16)->required()
                         ->helperText('ใช้กับประเภทผู้ใหญ่ ประเภทเด็กตั้งช่วงอายุในตารางประเภท'),
                     Select::make('run_distance_m')->label('วิ่งก่อนแต่ละสถานี')
@@ -303,6 +305,21 @@ class RaceForm
             Section::make('การรับรองสุขภาพและความเสี่ยง')
                 ->schema([
                     MarkdownEditor::make('waiver')->hiddenLabel()->toolbarButtons($toolbar)->required()->default(RaceDefaults::waiver()),
+                ]),
+            Section::make('แบบรับทราบความเสี่ยงและยืนยันเข้าร่วมการแข่งขัน')
+                ->description(fn (?Race $record) => 'ผู้แข่งทุกคนอ่านและเซ็นของตัวเองก่อนชำระ คู่จึงได้ 2 แบบ เด็กผู้ปกครองเซ็นแทน อายุยังไม่ถึง 20 ปีเซ็นร่วมกับผู้ปกครอง'
+                    .' · เว้นข้อความแบบว่างเพื่อปิดการเซ็น · แก้ข้อความแล้วนับเป็นฉบับใหม่ แบบที่เซ็นไปแล้วเก็บข้อความเดิมไว้'
+                    .($record ? ' (ตอนนี้ฉบับที่ '.$record->consent_version.')' : ''))
+                ->schema([
+                    Textarea::make('consent_body')->label('ข้อความแบบ')->rows(9)->maxLength(8000)->default(RaceDefaults::consentBody())
+                        ->helperText('ข้อความธรรมดา เว้นบรรทัดว่างระหว่างย่อหน้า'),
+                    Textarea::make('consent_statement')->label('ข้อยืนยันที่ผู้แข่งติ๊ก')->rows(2)->maxLength(1000)->default(RaceDefaults::consentStatement())
+                        ->requiredWith('consent_body'),
+                    Textarea::make('consent_guardian_body')->label('ข้อความสำหรับผู้ปกครอง')->rows(4)->maxLength(3000)->default(RaceDefaults::consentGuardianBody())
+                        ->helperText('{guardian} แทนชื่อผู้ปกครอง {athlete} แทนชื่อผู้แข่ง')
+                        ->requiredWith('consent_body'),
+                    Textarea::make('consent_guardian_statement')->label('ข้อยืนยันที่ผู้ปกครองติ๊ก')->rows(2)->maxLength(1000)->default(RaceDefaults::consentGuardianStatement())
+                        ->requiredWith('consent_body'),
                 ]),
             Section::make('นโยบายการยกเลิกและคืนเงิน')
                 ->description('ข้อความตั้งต้นเป็นตัวอย่าง ต้องให้เจ้าของงานยืนยันก่อนประกาศ · {name_changes} แทนจำนวนครั้งที่เปลี่ยนชื่อได้')

@@ -42,6 +42,27 @@
                 </div>
             @endif
 
+            {{-- ใบที่สมัครไว้แต่ยังไม่เสร็จ: สมัครใบใหม่ต่อได้ แต่บอกให้รู้ว่ายังมีใบรอเซ็นหรือรอชำระ --}}
+            @if ($step === 1 && $this->unpaidEntries->isNotEmpty())
+                <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3.5">
+                    <p class="flex items-center gap-2 text-[14.5px] font-semibold text-amber-900">
+                        @svg('lucide-clock', 'h-4.5 w-4.5 shrink-0')
+                        คุณมีใบสมัครที่ยังไม่เสร็จ {{ $this->unpaidEntries->count() }} ใบ สมัครใบใหม่ต่อได้เลย
+                    </p>
+                    <ul class="mt-2.5 space-y-1.5">
+                        @foreach ($this->unpaidEntries as $u)
+                            <li>
+                                <a href="{{ route('race.entry', $u->reference) }}" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl bg-white px-3 py-2 text-[14px] ring-1 ring-amber-200/70 transition hover:ring-amber-300">
+                                    <span class="font-semibold text-ink">{{ $u->reference }}</span>
+                                    <span class="text-muted">{{ $u->category->name }} · {{ $u->athletes->sortBy('position')->map->fullName()->implode(', ') }}</span>
+                                    <span class="ms-auto text-[13px] font-semibold text-amber-800">{{ $u->awaitingConsent() ? 'รอเซ็นแบบยินยอม' : 'รอชำระ' }} · ถึง {{ \App\Support\ThaiDate::shortTime($u->hold_expires_at) }}</span>
+                                </a>
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
             {{-- ขั้นที่ 1: ประเภท --}}
             @if ($step === 1)
                 <h2 class="font-display text-[20px] font-extrabold text-ink">เลือกประเภทการแข่ง</h2>
@@ -177,7 +198,7 @@
                                         @if ($isSelf)<span class="chip ms-1 bg-mist text-muted">คุณ</span>@endif
                                         <span class="block text-[13px] text-muted">{{ $a['gender'] === 'male' ? 'ชาย' : 'หญิง' }}{{ filled($a['run_5k_minutes']) ? ' · 5 กม. '.$a['run_5k_minutes'].' นาที' : '' }}{{ $race->givesShirt() ? ' · เสื้อ '.$a['shirt_size'] : '' }}{{ filled($a['email']) ? ' · '.$a['email'] : '' }}</span>
                                         @if (! $isSelf && ! $this->guardianMode())
-                                            <span class="mt-0.5 block text-[12.5px] text-brand-deep">ได้ลิงก์ยืนยันข้อมูลและยอมรับกติกาเองหลังชำระ</span>
+                                            <span class="mt-0.5 block text-[12.5px] text-brand-deep">{{ $race->consentEnabled() ? 'ได้ลิงก์ทางอีเมลทันที เพื่ออ่านและเซ็นแบบยินยอมเอง' : 'ได้ลิงก์ยืนยันข้อมูลและยอมรับกติกาเองหลังชำระ' }}</span>
                                         @endif
                                     </dd>
                                 </div>
@@ -229,6 +250,9 @@
                         </dl>
                     </section>
 
+                    @if ($race->consentEnabled())
+                        @include('livewire.race.partials.registration-consent', ['q' => $q])
+                    @else
                     <section class="card space-y-4 p-5" x-data="{ rules: false, waiver: false }">
                         <div>
                             <label class="flex cursor-pointer items-start gap-3 text-[14.5px] leading-relaxed text-ink">
@@ -281,6 +305,7 @@
                     </div>
                     @if ($q['amount'] > 0)
                         <p class="text-center text-[13px] text-muted">ระบบจะกันที่ไว้ให้ {{ $race->hold_minutes }} นาทีระหว่างชำระเงิน</p>
+                    @endif
                     @endif
                 </div>
             @endif

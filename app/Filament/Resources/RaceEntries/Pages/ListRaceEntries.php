@@ -50,7 +50,7 @@ class ListRaceEntries extends ListRecords
      */
     protected function export()
     {
-        $entries = $this->getFilteredSortedTableQuery()->with(['race', 'category', 'athletes', 'payments', 'user'])->get();
+        $entries = $this->getFilteredSortedTableQuery()->with(['race', 'category', 'athletes.consents', 'payments', 'user'])->get();
         $filename = 'race-entries-'.now()->format('Ymd-His').'.csv';
 
         return response()->streamDownload(function () use ($entries) {
@@ -58,7 +58,7 @@ class ListRaceEntries extends ListRecords
             fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, ['งาน', 'เลขใบสมัคร', 'BIB', 'ประเภท', 'กลุ่มอายุ', 'ทีม', 'สถานะ', 'ยอด', 'ขั้นราคา', 'คนที่', 'ชื่อ', 'นามสกุล', 'ชื่อเล่น',
                 'เพศ', 'วันเกิด', 'อายุ ณ วันแข่ง', 'อีเมล', 'มือถือ', 'วิ่ง 5 กม. (นาที)', 'ไซซ์เสื้อ', 'ผู้ติดต่อฉุกเฉิน', 'เบอร์ฉุกเฉิน', 'ข้อมูลสุขภาพ',
-                'ยอมรับกติกา', 'รูปโปรไฟล์', 'ผู้สมัคร (บัญชีที่ชำระ)', 'อีเมลผู้สมัคร', 'เบอร์ผู้สมัคร', 'ชำระเมื่อ', 'ช่องทาง', 'เช็กอิน']);
+                'ยอมรับกติกา', 'แบบยินยอม', 'ผู้ปกครองที่เซ็น', 'รูปโปรไฟล์', 'ผู้สมัคร (บัญชีที่ชำระ)', 'อีเมลผู้สมัคร', 'เบอร์ผู้สมัคร', 'ชำระเมื่อ', 'ช่องทาง', 'เช็กอิน']);
 
             foreach ($entries as $e) {
                 /** @var RaceEntry $e */
@@ -71,6 +71,8 @@ class ListRaceEntries extends ListRecords
                         $a->genderLabel(), $a->birth_date?->format('Y-m-d'), $a->ageOn($e->race->event_starts_at ?? now()),
                         $a->email, ThaiPhone::format($a->phone), $a->run_5k_minutes, $a->shirt_size, $a->emergency_name, ThaiPhone::format($a->emergency_phone), $a->medical_note,
                         $a->accepted_at ? 'ฉบับที่ '.$a->rules_version.' · '.$a->accepted_at->format('Y-m-d H:i').($a->acceptedByGuardian() ? ' (ผู้ปกครอง)' : '') : 'ยังไม่ยืนยัน',
+                        ($c = $a->currentConsent()) ? $c->reference.' · '.$c->signed_at->format('Y-m-d H:i').($c->isPaper() ? ' (กระดาษ)' : '').($a->hasValidConsent($e) ? '' : ' · ต้องเซ็นใหม่') : 'ยังไม่เซ็น',
+                        $c?->guardian_name ? $c->guardian_name.($c->relationshipLabel() ? ' ('.$c->relationshipLabel().')' : '') : '',
                         $a->photoUrl() ? url($a->photoUrl()) : '',
                         $e->user?->displayName(), $e->user?->email, ThaiPhone::format($e->user?->phone),
                         $paid?->paid_at?->format('Y-m-d H:i'), $paid?->methodLabel(), $e->checked_in_at?->format('Y-m-d H:i'),

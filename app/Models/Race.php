@@ -6,6 +6,7 @@ use App\Enums\RaceEntryStatus;
 use App\Enums\RaceStatus;
 use App\Support\PublicMedia;
 use App\Support\RaceDefaults;
+use App\Support\ThaiDate;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -46,6 +47,8 @@ class Race extends Model
             'registration_closes_at' => 'datetime',
             'edit_deadline_at' => 'datetime',
             'hold_minutes' => 'integer',
+            'consent_hold_hours' => 'integer',
+            'consent_version' => 'integer',
             'capacity' => 'integer',
             'division_capacities' => 'array',
             'min_age' => 'integer',
@@ -75,6 +78,11 @@ class Race extends Model
         static::updating(function (Race $race) {
             if ($race->isDirty('rules') && ! $race->isDirty('rules_version')) {
                 $race->rules_version = (int) $race->getOriginal('rules_version') + 1;
+            }
+
+            // แก้ข้อความแบบยินยอม = ฉบับใหม่ แบบที่เซ็นไปแล้วเก็บข้อความฉบับเดิมไว้ทั้งฉบับ
+            if ($race->isDirty(['consent_body', 'consent_statement', 'consent_guardian_body', 'consent_guardian_statement']) && ! $race->isDirty('consent_version')) {
+                $race->consent_version = (int) $race->getOriginal('consent_version') + 1;
             }
         });
 
@@ -470,6 +478,47 @@ class Race extends Model
         ]));
     }
 
+    /** งานนี้ให้ผู้แข่งเซ็นแบบรับทราบความเสี่ยงก่อนชำระ (มีข้อความแบบในหลังบ้าน) */
+    public function consentEnabled(): bool
+    {
+        return filled($this->consent_body);
+    }
+
+    /** หัวแบบยินยอม เช่น "Srisawan Hybrid Race 1/2027 | วันที่ 9 มกราคม 2570 | สนามกีฬากลางจังหวัดนครสวรรค์" */
+    public function consentHeading(): string
+    {
+        return collect([
+            $this->name.' '.$this->edition.($this->event_starts_at ? '/'.$this->event_starts_at->year : ''),
+            $this->event_starts_at ? 'วันที่ '.ThaiDate::long($this->event_starts_at, false) : null,
+            $this->venue_name,
+        ])->filter()->implode(' | ');
+    }
+
+    /** @return array<int, string> ย่อหน้าของแบบ คั่นด้วยบรรทัดว่างในหลังบ้าน */
+    public function consentParagraphs(): array
+    {
+        return collect(preg_split('/\R\s*\R/u', trim((string) $this->consent_body)))
+            ->map(fn ($p) => trim(preg_replace('/\s+/u', ' ', $p)))
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /** ย่อหน้าของผู้ปกครอง เติมชื่อผู้ปกครองและผู้แข่ง (ยังไม่กรอกเว้นเป็นเส้นให้เห็นว่าต้องกรอก) */
+    public function consentGuardianText(?string $guardian, ?string $athlete): string
+    {
+        return strtr(trim((string) $this->consent_guardian_body), [
+            '{guardian}' => filled($guardian) ? trim($guardian) : '……………………',
+            '{athlete}' => filled($athlete) ? trim($athlete) : '……………………',
+        ]);
+    }
+
+    /** เวลากันที่ของใบที่ยังรอคนอื่นเซ็นแบบยินยอม ไม่สั้นกว่าเวลาชำระปกติ */
+    public function consentHoldMinutes(): int
+    {
+        return max(max(5, (int) $this->hold_minutes), (int) $this->consent_hold_hours * 60);
+    }
+
     public function waiverHtml(): string
     {
         return self::markdown($this->waiver);
@@ -571,11 +620,18 @@ class Race extends Model
     /** ใบที่บัญชีนี้สมัครไว้และยังรอชำระ ต้องชำระหรือรอให้หมดเวลาก่อนสมัครใบใหม่ */
     public function unpaidEntryBy(User $user): ?RaceEntry
     {
+        return $this->unpaidEntriesBy($user)->first();
+    }
+
+    /** ใบที่บัญชีนี้สมัครไว้และยังกันที่อยู่ แต่ยังไม่เสร็จ (รอเซ็นแบบยินยอมหรือรอชำระ) ใหม่สุดก่อน */
+    public function unpaidEntriesBy(User $user)
+    {
         return $this->entries()
             ->where('user_id', $user->id)
             ->where('status', RaceEntryStatus::PendingPayment->value)
             ->where('hold_expires_at', '>', now())
+            ->with('category', 'athletes.consents')
             ->latest('id')
-            ->first();
+            ->get();
     }
 }

@@ -64,15 +64,17 @@ class RaceDivisionsTest extends TestCase
     }
 
     #[Test]
-    public function the_promo_page_shows_division_limits_and_prizes_without_age_groups(): void
+    public function the_promo_page_hides_division_limits_and_shows_prizes_without_age_groups(): void
     {
         $race = $this->makeRace();
 
         $this->get($race->url())->assertOk()
-            ->assertSee('รับ 130 คน')
-            ->assertSee('รับ 130 ทีม')
-            ->assertSee('รับ 20 ที่ ลงเดี่ยวหรือคู่')
-            ->assertSee('รับรวม 280')
+            // จำนวนรับทั้งต่อรุ่น ต่อประเภท และยอดรวมของงาน ซ่อนไว้หลังบ้านทั้งหมด
+            ->assertDontSee('รับ 130')
+            ->assertDontSee('รับ 20 ที่')
+            ->assertSee('ลงเดี่ยวหรือคู่ก็ได้')
+            ->assertDontSee('รับรวม')
+            ->assertDontSee('280 ที่')
             ->assertSee('฿800')
             ->assertSee('฿500')
             ->assertSee('฿300')

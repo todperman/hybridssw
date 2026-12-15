@@ -7,6 +7,10 @@
     </section>
 
     <div class="mx-auto max-w-3xl space-y-4 px-4 py-8 sm:px-6">
+        @if (session('race_info'))
+            <div class="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[14.5px] text-emerald-800" role="status">@svg('lucide-circle-check-big', 'mt-0.5 h-5 w-5 shrink-0') <span>{{ session('race_info') }}</span></div>
+        @endif
+
         @if ($current)
             <a href="{{ route('race.register', $current->slug) }}" class="race-night group flex items-center justify-between gap-4 rounded-[24px] p-5 text-white transition hover:brightness-110">
                 <span>
@@ -31,7 +35,7 @@
                     'bg-emerald-50 text-emerald-700' => $e->isConfirmed(),
                     'bg-accent-light text-accent-ink' => $e->isPending(),
                     'bg-mist text-muted' => ! $e->isConfirmed() && ! $e->isPending(),
-                ])>{{ $e->status->label() }}</span>
+                ])>{{ $e->isPending() && $e->hold_expires_at?->isFuture() && $e->awaitingConsent() ? 'รอเซ็นแบบยินยอม' : $e->status->label() }}</span>
             </a>
         @empty
             <div class="card p-8 text-center">
