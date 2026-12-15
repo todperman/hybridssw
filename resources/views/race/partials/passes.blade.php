@@ -12,7 +12,7 @@
 @php
     $groups = $cards->groupBy(fn ($c) => $c['category']->requiresGuardian() ? 'youth' : 'adult-'.$c['category']->team_size)->values();
     $perHead = fn ($c) => $c['category']->perPerson($c['price']['price']);
-    // ราคาต่อคนของประเภทเดี่ยวผู้ใหญ่ ใช้บอกว่าประเภททีมถูกกว่ากี่บาทต่อคน
+    // ราคาต่อคนของประเภทเดี่ยวผู้ใหญ่ ประเภททีมที่ถูกกว่าต่อคนได้บัตรสีเข้ม (ไม่ขึ้นป้ายส่วนต่าง เจ้าของงานให้เอาออก 15 ธ.ค. 2569)
     $soloFrom = $cards->filter(fn ($c) => ! $c['category']->isTeam() && ! $c['category']->requiresGuardian() && $c['price']['price'] > 0)->map($perHead)->min();
     $topPrize = $race->prizeList() ? max($race->prizeList()) : null;
     $stations = count($race->stationList());
@@ -82,8 +82,6 @@
                 </div>
                 @if ($allFull)
                     <span class="chip shrink-0 bg-red-50 text-red-700">เต็มแล้ว</span>
-                @elseif ($featured)
-                    <span class="chip shrink-0 bg-accent text-ink">ถูกกว่าเดี่ยว ฿{{ number_format($save) }} ต่อคน</span>
                 @endif
             </header>
 
