@@ -403,7 +403,8 @@ class RacePaymentService
         return [
             'amount' => $gateway->satang($entry->amount),
             'currency' => 'thb',
-            'description' => mb_substr('Hybrid Race '.$entry->race->edition.' '.$entry->reference.' '.$entry->category->name, 0, 250),
+            // ขึ้นต้นด้วย "Package" ทั้งยิมและงานแข่ง (เจ้าของขอ 15 ธ.ค. 2569)
+            'description' => mb_substr('Package Hybrid Race '.$entry->race->edition.' '.$entry->reference.' '.$entry->category->name, 0, 250),
             'metadata[race_entry]' => $entry->reference,
         ];
     }

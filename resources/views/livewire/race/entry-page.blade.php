@@ -133,7 +133,7 @@
                                                     currency: 'THB',
                                                     defaultPaymentMethod: 'credit_card',
                                                     otherPaymentMethods: [],
-                                                    frameLabel: 'Hybrid Race',
+                                                    frameLabel: @js('Package Hybrid Race '.$race->edition),
                                                     frameDescription: @js('ใบสมัคร '.$e->reference),
                                                     submitLabel: 'ชำระเงิน',
                                                     locale: 'th',

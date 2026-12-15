@@ -100,6 +100,7 @@ class OmiseIntegrationTest extends TestCase
             && $req['source[type]'] === 'promptpay'
             && $req['expires_at'] === $r->hold_expires_at->utc()->format('Y-m-d\TH:i:s\Z')
             && $req['metadata[reservation]'] === $r->reference
+            && str_starts_with($req['description'], 'Package Hybrid SSW '.$r->reference)
             && $req->hasHeader('Omise-Version', '2019-05-29'));
 
         $this->assertSame(Payment::METHOD_PROMPTPAY, Payment::sole()->method);

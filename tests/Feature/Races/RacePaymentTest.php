@@ -85,6 +85,7 @@ class RacePaymentTest extends TestCase
         $this->assertSame(1, Http::recorded(fn (Request $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/charges'))->count());
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/charges')
             && $r['metadata[race_entry]'] === $e->reference
+            && str_starts_with($r['description'], 'Package Hybrid Race 1 '.$e->reference)
             && (int) $r['amount'] === 78000);
 
         $this->postJson('/webhooks/omise', ['key' => 'charge.complete', 'data' => ['id' => 'chrg_race_qr']])->assertOk();

@@ -273,7 +273,8 @@ class OmiseGateway implements PaymentGateway
         return [
             'amount' => $this->satang($reservation->amount),
             'currency' => 'thb',
-            'description' => 'Hybrid SSW '.$reservation->reference.' '.$reservation->starts_at->format('d/m/Y H:i').' '.$reservation->hours.'h',
+            // ขึ้นต้นด้วย "Package" ทั้งยิมและงานแข่ง (เจ้าของขอ 15 ธ.ค. 2569)
+            'description' => 'Package Hybrid SSW '.$reservation->reference.' '.$reservation->starts_at->format('d/m/Y H:i').' '.$reservation->hours.'h',
             'metadata[reservation]' => $reservation->reference,
         ];
     }

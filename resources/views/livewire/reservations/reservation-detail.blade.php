@@ -151,7 +151,7 @@
                                                     currency: 'THB',
                                                     defaultPaymentMethod: 'credit_card',
                                                     otherPaymentMethods: [],
-                                                    frameLabel: 'Hybrid SSW',
+                                                    frameLabel: 'Package Hybrid SSW',
                                                     frameDescription: @js('การจอง '.$r->reference),
                                                     submitLabel: 'ชำระเงิน',
                                                     locale: 'th',
