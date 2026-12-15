@@ -69,7 +69,7 @@ class RaceAdminTest extends TestCase
         $this->actingAs($this->makeAdmin($this->makeGym()));
 
         Livewire::test(CreateRace::class)
-            ->assertSchemaStateSet(['edition' => 1, 'slug' => 'hybrid-race-1', 'min_age' => 16])
+            ->assertSchemaStateSet(['edition' => 1, 'slug' => 'hybrid-race-1', 'min_age' => 15])
             ->fillForm(['event_starts_at' => '2027-02-20 07:30'])
             ->call('create')
             ->assertHasNoFormErrors();
@@ -79,19 +79,24 @@ class RaceAdminTest extends TestCase
         $this->assertStringContainsString('{min_age}', $race->rules);
         $this->assertSame(['เดี่ยว ชาย', 'เดี่ยว หญิง', 'คู่ ชาย', 'คู่ หญิง', 'คู่ ผสม', 'เดี่ยว เด็ก', 'คู่ เด็ก'], $race->categories->pluck('name')->all());
         $this->assertSame([1, 1, 2, 2, 2, 1, 2], $race->categories->pluck('team_size')->all());
-        // ยอดต่อใบ: เดี่ยว 590 คู่คนละ 490 (ทีม 980) เด็กฟรี แสดงราคาเต็มเท่าผู้ใหญ่ (เดี่ยว 590 คู่ 980)
-        $this->assertSame(['590.00', '590.00', '980.00', '980.00', '980.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
-        $this->assertSame([null, null, null, null, null, '590.00', '980.00'], $race->categories->pluck('list_price')->all());
-        $this->assertSame([true, true, true, true, true, false, false], $race->categories->pluck('awards_prizes')->all());
-        $this->assertSame([1 => 2000.0, 2 => 1500.0, 3 => 1000.0], $race->prizeList());
-        $this->assertSame(300, $race->capacity);
+        // ยอดต่อใบ: เดี่ยว 490 คู่คนละ 390 (ทีม 780) เด็กฟรี แสดงราคาเต็มเท่าผู้ใหญ่ (เดี่ยว 490 คู่ 780)
+        $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
+        $this->assertSame([null, null, null, null, null, '490.00', '780.00'], $race->categories->pluck('list_price')->all());
+        // รางวัลตามรุ่นทุกประเภท รวมเด็ก ไม่แยกกลุ่มอายุ
+        $this->assertSame([true, true, true, true, true, true, true], $race->categories->pluck('awards_prizes')->all());
+        $this->assertSame([false, false, false, false, false, false, false], $race->categories->pluck('age_grouped')->all());
+        $this->assertSame([], $race->ageGroupList());
+        $this->assertSame([1 => 800.0, 2 => 500.0, 3 => 300.0], $race->prizeList());
+        // ผู้ใหญ่เดี่ยว 130 ผู้ใหญ่คู่ 130 ทีม เด็ก 20 รวม 280
+        $this->assertSame(280, $race->capacity);
+        $this->assertSame([130, 130, 20], [$race->divisionCapacity('adult-1'), $race->divisionCapacity('adult-2'), $race->divisionCapacity('youth')]);
         $this->assertSame(1, $race->name_change_limit);
         $this->assertFalse($race->show_faqs);
         $this->assertSame('สนามกีฬากลางจังหวัดนครสวรรค์', $race->venue_name);
         $this->assertSame([], $race->schedule);
         $this->assertSame('โรงพยาบาลศรีสวรรค์ นครสวรรค์', $race->sponsors[0]['name']);
         $this->assertTrue($this->category($race, 'คู่ เด็ก')->requiresGuardian());
-        $this->assertSame('อายุ 10–15 ปี', $this->category($race, 'เดี่ยว เด็ก')->ageLabel());
+        $this->assertSame('อายุ 8–14 ปี', $this->category($race, 'เดี่ยว เด็ก')->ageLabel());
         $this->assertCount(8, $race->stationList());
         $this->assertSame('4', $race->totalRunKm(), 'วิ่งช่วงละ 500 ม. × 8 สถานี');
         $this->assertFalse($race->givesShirt(), 'ครั้งนี้ไม่มีเสื้อที่ระลึก');
@@ -151,7 +156,7 @@ class RaceAdminTest extends TestCase
         $this->actingAs($admin);
 
         Livewire::test(ViewRaceEntry::class, ['record' => $entry->id])
-            ->callAction('recordPayment', ['amount' => '590', 'note' => 'สลิป'])
+            ->callAction('recordPayment', ['amount' => '490', 'note' => 'สลิป'])
             ->assertHasNoActionErrors()
             ->assertNotified('ยืนยันใบสมัครแล้ว');
 
@@ -206,8 +211,8 @@ class RaceAdminTest extends TestCase
         $this->assertSame(RaceStatus::Draft, $race->status);
         $this->assertSame('2027-01-09 07:30', $race->event_starts_at->format('Y-m-d H:i'));
         $this->assertSame('2027-01-05 23:59', $race->registration_closes_at->format('Y-m-d H:i'));
-        $this->assertSame(300, $race->capacity);
-        $this->assertSame(['590.00', '590.00', '980.00', '980.00', '980.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
+        $this->assertSame(280, $race->capacity);
+        $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
         Storage::disk('public')->assertExists('races/sponsors/srisawan-hospital.png');
         $this->get('/race')->assertOk()->assertDontSee($race->url(), false);
 

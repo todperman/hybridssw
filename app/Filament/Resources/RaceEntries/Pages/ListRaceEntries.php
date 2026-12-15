@@ -57,7 +57,7 @@ class ListRaceEntries extends ListRecords
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, ['งาน', 'เลขใบสมัคร', 'BIB', 'ประเภท', 'กลุ่มอายุ', 'ทีม', 'สถานะ', 'ยอด', 'ขั้นราคา', 'คนที่', 'ชื่อ', 'นามสกุล', 'ชื่อเล่น',
-                'เพศ', 'วันเกิด', 'อายุ ณ วันแข่ง', 'อีเมล', 'มือถือ', 'ไซซ์เสื้อ', 'ผู้ติดต่อฉุกเฉิน', 'เบอร์ฉุกเฉิน', 'ข้อมูลสุขภาพ',
+                'เพศ', 'วันเกิด', 'อายุ ณ วันแข่ง', 'อีเมล', 'มือถือ', 'วิ่ง 5 กม. (นาที)', 'ไซซ์เสื้อ', 'ผู้ติดต่อฉุกเฉิน', 'เบอร์ฉุกเฉิน', 'ข้อมูลสุขภาพ',
                 'ยอมรับกติกา', 'รูปโปรไฟล์', 'ผู้สมัคร (บัญชีที่ชำระ)', 'อีเมลผู้สมัคร', 'เบอร์ผู้สมัคร', 'ชำระเมื่อ', 'ช่องทาง', 'เช็กอิน']);
 
             foreach ($entries as $e) {
@@ -69,7 +69,7 @@ class ListRaceEntries extends ListRecords
                         $e->race->title(), $e->reference, $e->bib, $e->category->name, $e->age_group, $e->team_name, $e->status->label(),
                         $e->amount, $e->price_tier, $a->position, $a->first_name, $a->last_name, $a->nickname,
                         $a->genderLabel(), $a->birth_date?->format('Y-m-d'), $a->ageOn($e->race->event_starts_at ?? now()),
-                        $a->email, ThaiPhone::format($a->phone), $a->shirt_size, $a->emergency_name, ThaiPhone::format($a->emergency_phone), $a->medical_note,
+                        $a->email, ThaiPhone::format($a->phone), $a->run_5k_minutes, $a->shirt_size, $a->emergency_name, ThaiPhone::format($a->emergency_phone), $a->medical_note,
                         $a->accepted_at ? 'ฉบับที่ '.$a->rules_version.' · '.$a->accepted_at->format('Y-m-d H:i').($a->acceptedByGuardian() ? ' (ผู้ปกครอง)' : '') : 'ยังไม่ยืนยัน',
                         $a->photoUrl() ? url($a->photoUrl()) : '',
                         $e->user?->displayName(), $e->user?->email, ThaiPhone::format($e->user?->phone),

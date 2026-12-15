@@ -5,12 +5,14 @@ namespace App\Providers\Filament;
 use App\Filament\Auth\Login;
 use App\Filament\Widgets\PendingTrainers;
 use App\Filament\Widgets\TodayOverview;
+use App\Models\Race;
 use App\Support\BrandPalette;
 use Filament\FontProviders\GoogleFontProvider;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
@@ -55,6 +57,15 @@ class AdminPanelProvider extends PanelProvider
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([
                 Dashboard::class,
+            ])
+            // แดชบอร์ดของงานที่กำลังประกาศ เปิดแท็บใหม่ (หน้าเต็มจอ ไม่อยู่ในกรอบหลังบ้าน)
+            ->navigationItems([
+                NavigationItem::make('แดชบอร์ดงานแข่ง')
+                    ->group('งานแข่ง')
+                    ->icon('heroicon-o-presentation-chart-line')
+                    ->sort(-10)
+                    ->url(fn (): ?string => ($race = once(fn () => Race::current())) ? route('race.monitor', $race->slug) : null, shouldOpenInNewTab: true)
+                    ->visible(fn (): bool => once(fn () => Race::current()) !== null),
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([

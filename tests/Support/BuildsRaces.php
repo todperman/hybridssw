@@ -49,7 +49,7 @@ trait BuildsRaces
         return array_merge([
             'first_name' => 'สมชาย', 'last_name' => 'ใจดี', 'nickname' => 'ชาย', 'gender' => 'male',
             'birth_date' => '1995-05-10', 'email' => fake()->unique()->safeEmail(), 'phone' => '0812345678',
-            'shirt_size' => 'M', 'emergency_name' => 'แม่', 'emergency_phone' => '0898765432', 'medical_note' => null,
+            'shirt_size' => 'M', 'run_5k_minutes' => 28, 'emergency_name' => 'แม่', 'emergency_phone' => '0898765432', 'medical_note' => null,
         ], $overrides);
     }
 

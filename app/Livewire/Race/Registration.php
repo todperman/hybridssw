@@ -392,7 +392,8 @@ class Registration extends Component
 
     protected function photoMessages(): array
     {
-        return RaceAthletePhoto::messages('photos.0') + RaceAthletePhoto::messages('photos.1');
+        return RaceAthletePhoto::messages('photos.0') + RaceAthletePhoto::messages('photos.1')
+            + RaceAthleteForm::messages('athletes.0') + RaceAthleteForm::messages('athletes.1');
     }
 
     protected function attributeNames(): array
@@ -418,6 +419,7 @@ class Registration extends Component
             'bd_month' => $last?->birth_date?->month,
             'bd_year' => $last?->birth_date ? $last->birth_date->year + 543 : null,
             'shirt_size' => $last?->shirt_size,
+            'run_5k_minutes' => $last?->run_5k_minutes,
             'emergency_name' => $last?->emergency_name ?? $user->member?->emergency_contact_name,
             'emergency_phone' => $last?->emergency_phone ?? $user->member?->emergency_contact_phone,
             'medical_note' => $last?->medical_note,

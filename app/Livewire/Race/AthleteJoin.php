@@ -88,7 +88,7 @@ class AthleteJoin extends Component
             'acceptWaiver.accepted' => 'กรุณายืนยันการรับรองสุขภาพและความเสี่ยง',
         ]);
         $this->validate(RaceAthleteForm::rules('form', $this->athlete->entry->race->shirtOptions(), $this->form)
-            + ['photo' => RaceAthletePhoto::rules()], RaceAthletePhoto::messages('photo'), RaceAthleteForm::names('form'));
+            + ['photo' => RaceAthletePhoto::rules()], RaceAthletePhoto::messages('photo') + RaceAthleteForm::messages('form'), RaceAthleteForm::names('form'));
 
         $data = array_merge($this->form, ['birth_date' => RaceAthleteForm::birthDate($this->form)]);
         $oldPhoto = $this->athlete->photo;

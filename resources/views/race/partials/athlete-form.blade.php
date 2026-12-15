@@ -72,6 +72,24 @@
         @error($prefix.'.phone') <p class="field-error">{{ $message }}</p> @enderror
     </div>
 
+    {{-- เวลาวิ่ง 5 กม. ปกติ (race pace) เป็นนาที แสดงเพซต่อกิโลให้เห็นว่ากรอกถูกหน่วย --}}
+    <div class="sm:col-span-2" x-data="{ m: @js((string) data_get($this, $prefix.'.run_5k_minutes')) }">
+        <div class="field sm:max-w-sm">
+            <input wire:model.blur="{{ $prefix }}.run_5k_minutes" x-on:input="m = $event.target.value" id="{{ $id }}_run5k" type="number" inputmode="numeric"
+                   min="{{ \App\Support\RaceAthleteForm::RUN_5K_MIN }}" max="{{ \App\Support\RaceAthleteForm::RUN_5K_MAX }}" step="1" placeholder=" " autocomplete="off"
+                   class="peer field-input pe-16 @error($prefix.'.run_5k_minutes') border-red-400 @enderror">
+            <label for="{{ $id }}_run5k" class="field-label">{{ $minor ? 'ปกติวิ่ง 5 กม. ใช้เวลากี่นาที (ไม่บังคับ)' : 'ปกติวิ่ง 5 กม. ใช้เวลากี่นาที' }}</label>
+            <span class="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[14px] text-muted">นาที</span>
+        </div>
+        <p class="mt-1.5 text-[12.5px] text-muted">
+            เวลาเต็มที่ (race pace) กะประมาณได้
+            <template x-if="m >= {{ \App\Support\RaceAthleteForm::RUN_5K_MIN }} && m <= {{ \App\Support\RaceAthleteForm::RUN_5K_MAX }}">
+                <span>· เพซราว <span class="font-semibold text-ink" x-text="(() => { const s = Math.round(m * 12); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); })()"></span> นาทีต่อกิโล</span>
+            </template>
+        </p>
+        @error($prefix.'.run_5k_minutes') <p class="field-error">{{ $message }}</p> @enderror
+    </div>
+
     @if ($sizes)
     <div class="sm:col-span-2">
         <p class="mb-1.5 text-[12.5px] font-medium text-muted">ไซซ์เสื้อ</p>

@@ -1,0 +1,87 @@
+<?php
+
+namespace App\Livewire\Race;
+
+use App\Enums\RaceStatus;
+use App\Models\Race;
+use App\Support\RaceLiveBoard;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\View\View;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+
+/**
+ * ผลสดของงานแข่ง (สาธารณะ) จากเวลาผ่านประตูที่ Race server ส่งเข้ามา รีเฟรชเองทุก 5 วินาที
+ * ?screen=1 เป็นโหมดจอในสนาม: ตัวใหญ่ วนประเภททีละ 15 วินาที และมีรายการผ่านประตูล่าสุดพร้อมรูป
+ */
+class Live extends Component
+{
+    public string $slug;
+
+    #[Url(as: 'category')]
+    public ?int $category = null;
+
+    #[Url(as: 'q')]
+    public string $search = '';
+
+    #[Url(as: 'screen')]
+    public bool $screen = false;
+
+    public ?int $open = null;
+
+    public function mount(string $slug): void
+    {
+        $race = Race::where('slug', $slug)->firstOrFail();
+
+        if ($race->status === RaceStatus::Draft) {
+            abort_unless(Auth::user()?->role?->canAccessAdminPanel(), 404);
+        }
+
+        $this->slug = $slug;
+    }
+
+    public function chooseCategory(?int $id): void
+    {
+        $this->category = $id;
+        $this->open = null;
+    }
+
+    public function toggle(int $entryId): void
+    {
+        $this->open = $this->open === $entryId ? null : $entryId;
+    }
+
+    public function render(): View
+    {
+        $race = Race::where('slug', $this->slug)->firstOrFail();
+        $board = new RaceLiveBoard($race);
+        $categories = $race->categories()->reorder()->orderBy('sort_order')->orderBy('id')->where('is_active', true)->get();
+
+        if ($this->screen) {
+            // จอในสนาม: วนเฉพาะประเภทที่มีคนออกตัวแล้ว (ยังไม่มีใครออกตัวก็วนทุกประเภท)
+            $live = $categories->filter(fn ($c) => $board->rowsFor($c->id)->whereIn('status', ['running', 'finished'])->isNotEmpty())->values();
+            $rotation = $live->isNotEmpty() ? $live : $categories;
+            $current = $rotation->isNotEmpty() ? $rotation[intdiv(now()->timestamp, 15) % $rotation->count()] : null;
+
+            return view('livewire.race.live-screen', [
+                'race' => $race,
+                'board' => $board,
+                'current' => $current,
+                'rows' => $current ? $board->rowsFor($current->id)->take(10) : collect(),
+                'latest' => $board->latest(7),
+            ])->layout('layouts.race-monitor', ['title' => 'จอผลสด · '.$race->title()]);
+        }
+
+        $term = mb_strtolower(trim($this->search));
+        $rows = $board->rowsFor($this->category)
+            ->when($term !== '', fn ($rows) => $rows->filter(fn (array $r) => str_contains(mb_strtolower($r['bib'].' '.$r['entry']->displayName()), $term)))
+            ->values();
+
+        return view('livewire.race.live', [
+            'race' => $race,
+            'board' => $board,
+            'categories' => $categories,
+            'rows' => $rows,
+        ])->layout('layouts.race-monitor', ['title' => 'ผลสด · '.$race->title()]);
+    }
+}

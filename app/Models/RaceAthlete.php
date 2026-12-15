@@ -26,6 +26,7 @@ class RaceAthlete extends Model
             'name_changes' => 'integer',
             'position' => 'integer',
             'birth_date' => 'date',
+            'run_5k_minutes' => 'integer',
             'accepted_at' => 'datetime',
             'rules_version' => 'integer',
         ];

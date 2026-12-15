@@ -8,6 +8,7 @@ use App\Filament\Resources\Races\Pages\CreateRace;
 use App\Filament\Resources\Races\Pages\EditRace;
 use App\Filament\Resources\Races\Pages\ListRaces;
 use App\Filament\Resources\Races\RelationManagers\CategoriesRelationManager;
+use App\Filament\Resources\Races\RelationManagers\TimingTokensRelationManager;
 use App\Filament\Resources\Races\Schemas\RaceForm;
 use App\Models\Race;
 use App\Models\RacePayment;
@@ -81,6 +82,8 @@ class RaceResource extends Resource
             ->recordActions([
                 Action::make('open')->label('ดูหน้าเว็บ')->icon('heroicon-o-arrow-top-right-on-square')->color('gray')
                     ->url(fn (Race $r) => $r->url(), shouldOpenInNewTab: true),
+                Action::make('monitor')->label('แดชบอร์ด')->icon('heroicon-o-presentation-chart-line')->color('gray')
+                    ->url(fn (Race $r) => route('race.monitor', $r->slug), shouldOpenInNewTab: true),
                 EditAction::make(),
                 static::nextEditionAction(),
             ]);
@@ -122,7 +125,7 @@ class RaceResource extends Resource
 
     public static function getRelations(): array
     {
-        return [CategoriesRelationManager::class];
+        return [CategoriesRelationManager::class, TimingTokensRelationManager::class];
     }
 
     public static function getPages(): array

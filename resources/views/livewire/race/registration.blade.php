@@ -175,7 +175,7 @@
                                         @if ($thumb)<img src="{{ $thumb }}" alt="" class="mb-1.5 ms-auto h-11 w-11 rounded-full object-cover ring-2 ring-white">@endif
                                         <span class="font-semibold text-ink">{{ $a['first_name'] }} {{ $a['last_name'] }}</span>
                                         @if ($isSelf)<span class="chip ms-1 bg-mist text-muted">คุณ</span>@endif
-                                        <span class="block text-[13px] text-muted">{{ $a['gender'] === 'male' ? 'ชาย' : 'หญิง' }}{{ $race->givesShirt() ? ' · เสื้อ '.$a['shirt_size'] : '' }}{{ filled($a['email']) ? ' · '.$a['email'] : '' }}</span>
+                                        <span class="block text-[13px] text-muted">{{ $a['gender'] === 'male' ? 'ชาย' : 'หญิง' }}{{ filled($a['run_5k_minutes']) ? ' · 5 กม. '.$a['run_5k_minutes'].' นาที' : '' }}{{ $race->givesShirt() ? ' · เสื้อ '.$a['shirt_size'] : '' }}{{ filled($a['email']) ? ' · '.$a['email'] : '' }}</span>
                                         @if (! $isSelf && ! $this->guardianMode())
                                             <span class="mt-0.5 block text-[12.5px] text-brand-deep">ได้ลิงก์ยืนยันข้อมูลและยอมรับกติกาเองหลังชำระ</span>
                                         @endif

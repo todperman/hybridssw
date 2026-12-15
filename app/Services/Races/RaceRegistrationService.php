@@ -140,6 +140,13 @@ class RaceRegistrationService
                 throw new RaceException('ประเภท '.$category->name.' เต็มแล้ว');
             }
 
+            // จำนวนรับของรุ่น (เช่น ผู้ใหญ่เดี่ยว 140) ใช้ร่วมกันทุกประเภทในรุ่น นับใต้ล็อกแถวงานด้านบน
+            $division = $category->division();
+
+            if (($limit = $race->divisionCapacity($division)) !== null && $race->divisionTaken($division) >= $limit) {
+                throw new RaceException('รุ่น'.Race::divisionLabel($division).'รับครบ '.number_format($limit).' ที่แล้ว');
+            }
+
             $quote = $this->quote($category, $couponCode);
             $free = $quote['amount'] <= 0;
 
@@ -388,6 +395,7 @@ class RaceRegistrationService
             'email' => filled($data['email'] ?? null) ? strtolower(trim((string) $data['email'])) : null,
             'phone' => filled($data['phone'] ?? null) ? (string) $data['phone'] : null,
             'shirt_size' => filled($data['shirt_size'] ?? null) ? $data['shirt_size'] : null,
+            'run_5k_minutes' => is_numeric($data['run_5k_minutes'] ?? null) ? (int) $data['run_5k_minutes'] : null,
             'emergency_name' => trim((string) ($data['emergency_name'] ?? '')),
             'emergency_phone' => (string) ($data['emergency_phone'] ?? ''),
             'medical_note' => filled($data['medical_note'] ?? null) ? trim($data['medical_note']) : null,

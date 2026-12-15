@@ -104,7 +104,7 @@ class RaceCategory extends Model
         return $this->max_age !== null && $this->max_age < 18;
     }
 
-    /** เช่น "อายุ 10–15 ปี" หรือ "อายุ 16 ปีขึ้นไป" (ณ วันแข่ง) */
+    /** เช่น "อายุ 8–14 ปี" หรือ "อายุ 15 ปีขึ้นไป" (ณ วันแข่ง) */
     public function ageLabel(): string
     {
         return $this->max_age !== null
@@ -131,10 +131,19 @@ class RaceCategory extends Model
         return $this->capacity === null ? null : max(0, $this->capacity - $this->takenCount());
     }
 
-    /** ที่ว่างที่สมัครได้จริง: น้อยกว่าระหว่างที่ว่างของประเภทกับที่ว่างรวมของงาน null = ไม่จำกัด */
+    /**
+     * รุ่นที่ใช้จำนวนรับร่วมกัน ตรงกับบัตรผ่านบนหน้างาน: เด็ก (ทุกประเภทเด็ก ลงเดี่ยวหรือคู่) ผู้ใหญ่เดี่ยว ผู้ใหญ่คู่
+     * จำนวนรับของแต่ละรุ่นตั้งที่งาน (races.division_capacities)
+     */
+    public function division(): string
+    {
+        return $this->requiresGuardian() ? 'youth' : 'adult-'.$this->team_size;
+    }
+
+    /** ที่ว่างที่สมัครได้จริง: น้อยที่สุดระหว่างที่ว่างของประเภท ของรุ่น และที่ว่างรวมของงาน null = ไม่จำกัด */
     public function spotsLeft(): ?int
     {
-        $limits = array_filter([$this->remaining(), $this->race->remaining()], fn ($v) => $v !== null);
+        $limits = array_filter([$this->remaining(), $this->race->divisionRemaining($this->division()), $this->race->remaining()], fn ($v) => $v !== null);
 
         return $limits ? min($limits) : null;
     }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\PublicMediaController;
+use App\Http\Middleware\AuthenticateRaceTiming;
 use App\Http\Middleware\RequireRaceAccount;
 use App\Support\PublicMedia;
 use Illuminate\Foundation\Application;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Route;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         // รูปที่อัปโหลด (/media/...) ตอนที่เซิร์ฟเวอร์ยังไม่มีลิงก์ public/media ไม่ผ่าน middleware กลุ่ม web
@@ -29,9 +31,17 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: ['webhooks/omise']);
 
         // หน้าสมัครแข่งต้องมีบัญชี คนที่ยังไม่ล็อกอินไปหน้าสร้างบัญชีนักกีฬา (มีลิงก์ไปเข้าสู่ระบบ) แล้วกลับมาที่เดิม
-        $middleware->alias(['race.account' => RequireRaceAccount::class]);
+        // alias() แทนที่ชุดเดิมทั้งหมด ต้องใส่ทุกตัวในครั้งเดียว
+        // race.timing: Race server ของวันแข่งเรียก /api/race-timing/v1/* ด้วยโทเคนของงาน
+        $middleware->alias([
+            'race.account' => RequireRaceAccount::class,
+            'race.timing' => AuthenticateRaceTiming::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // API ตอบ JSON เสมอ แม้ฝั่งเรียกลืมส่ง Accept: application/json
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+
         /*
          * หน้าที่เปิดค้างไว้นานจนเซสชันหมดอายุ แล้วกดส่งฟอร์ม จะเจอหน้า 419 PAGE EXPIRED เปล่าๆ
          * ซึ่งผู้ใช้ไม่รู้ว่าต้องทำอะไรต่อ โยนกลับไปหน้าเดิมพร้อมบอกให้ลองใหม่แทน

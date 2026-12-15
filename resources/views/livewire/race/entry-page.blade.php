@@ -357,7 +357,7 @@
                                             <span class="chip bg-accent-light text-accent-ink">รอยืนยัน</span>
                                         @endif
                                     </div>
-                                    <p class="mt-0.5 text-[13.5px] text-muted">{{ $a->genderLabel() }} · อายุ {{ $a->ageOn($race->event_starts_at ?? now()) }} ปี ณ วันแข่ง{{ $race->givesShirt() ? ' · เสื้อ '.($a->shirt_size ?? '-') : '' }}</p>
+                                    <p class="mt-0.5 text-[13.5px] text-muted">{{ $a->genderLabel() }} · อายุ {{ $a->ageOn($race->event_starts_at ?? now()) }} ปี ณ วันแข่ง{{ $a->run_5k_minutes ? ' · วิ่ง 5 กม. '.$a->run_5k_minutes.' นาที' : '' }}{{ $race->givesShirt() ? ' · เสื้อ '.($a->shirt_size ?? '-') : '' }}</p>
                                     @if ($a->email || $a->phone)
                                         <p class="text-[13.5px] text-muted">{{ collect([$a->email, $a->phone])->filter()->implode(' · ') }}</p>
                                     @endif

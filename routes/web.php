@@ -14,6 +14,8 @@ use App\Livewire\Actions\Logout;
 use App\Livewire\MemberRegistration;
 use App\Livewire\Race\AthleteJoin;
 use App\Livewire\Race\EntryPage;
+use App\Livewire\Race\Live as RaceLive;
+use App\Livewire\Race\Monitor as RaceMonitor;
 use App\Livewire\Race\MyEntries;
 use App\Livewire\Race\RacerSignup;
 use App\Livewire\Race\Registration;
@@ -57,10 +59,13 @@ Route::prefix('race')->name('race.')->group(function () {
         Route::get('entries/{reference}', EntryPage::class)->name('entry');
         Route::get('entries/{reference}/payment-return', RaceOmiseReturnController::class)->name('payment-return');
         Route::get('join/{token}', AthleteJoin::class)->name('athlete');
+        // แดชบอร์ดของทีมจัดงาน (เปิดได้เฉพาะบัญชีหลังบ้าน ตรวจใน component)
+        Route::get('{slug}/monitor', RaceMonitor::class)->name('monitor');
     });
 
     Route::get('{slug}', [RacePageController::class, 'show'])->name('show');
     Route::get('{slug}/rules', [RacePageController::class, 'rules'])->name('rules');
+    Route::get('{slug}/live', RaceLive::class)->name('live');
     Route::get('{slug}/register', Registration::class)->middleware('race.account')->name('register');
 });
 

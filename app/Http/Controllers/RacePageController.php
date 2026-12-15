@@ -93,7 +93,8 @@ class RacePageController extends Controller
     protected function weightColumns($categories): array
     {
         return $categories
-            ->filter(fn (RaceCategory $c) => filled($c->weights))
+            // ไม่ประกาศกติกาและน้ำหนักของประเภทเด็ก (เจ้าของงาน 15 ธ.ค. 2569) น้ำหนักยังตั้งไว้ในหลังบ้าน
+            ->filter(fn (RaceCategory $c) => filled($c->weights) && ! $c->requiresGuardian())
             ->groupBy(fn (RaceCategory $c) => json_encode($c->weights))
             ->map(fn ($group) => [
                 'label' => $group->pluck('name')->implode(' · '),

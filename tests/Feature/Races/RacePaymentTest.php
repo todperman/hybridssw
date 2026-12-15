@@ -86,7 +86,7 @@ class RacePaymentTest extends TestCase
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/charges')
             && $r['metadata[race_entry]'] === $e->reference
             && str_starts_with($r['description'], 'Package Hybrid Race 1 '.$e->reference)
-            && (int) $r['amount'] === 98000);
+            && (int) $r['amount'] === 78000);
 
         $this->postJson('/webhooks/omise', ['key' => 'charge.complete', 'data' => ['id' => 'chrg_race_qr']])->assertOk();
 
@@ -165,10 +165,10 @@ class RacePaymentTest extends TestCase
             $payments->recordSuccess($e, Payment::PROVIDER_MANUAL, '1000', null, $admin);
             $this->fail('ยอดไม่ตรงต้องถูกปฏิเสธ');
         } catch (RaceException $ex) {
-            $this->assertStringContainsString('590.00', $ex->getMessage());
+            $this->assertStringContainsString('490.00', $ex->getMessage());
         }
 
-        $paid = $payments->recordSuccess($e, Payment::PROVIDER_MANUAL, '590', null, $admin, 'สลิป 123');
+        $paid = $payments->recordSuccess($e, Payment::PROVIDER_MANUAL, '490', null, $admin, 'สลิป 123');
         $this->assertSame(RaceEntryStatus::Confirmed, $e->fresh()->status);
         $this->assertSame($admin->id, $paid->recorded_by_user_id);
 
@@ -183,11 +183,11 @@ class RacePaymentTest extends TestCase
             'user_id' => $card->user_id, 'provider' => Payment::PROVIDER_OMISE, 'method' => Payment::METHOD_CARD,
             'provider_charge_id' => 'chrg_card', 'amount' => $card->amount, 'status' => PaymentStatus::Succeeded, 'paid_at' => now(),
         ]);
-        Http::fake(['api.omise.co/charges/chrg_card/refunds' => Http::response(['object' => 'refund', 'id' => 'rfnd_1', 'amount' => 59000])]);
+        Http::fake(['api.omise.co/charges/chrg_card/refunds' => Http::response(['object' => 'refund', 'id' => 'rfnd_1', 'amount' => 49000])]);
 
         $payments->refund($cardPayment, $admin, 'งานเลื่อน');
 
-        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/charges/chrg_card/refunds') && (int) $r['amount'] === 59000);
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/charges/chrg_card/refunds') && (int) $r['amount'] === 49000);
         $this->assertSame('rfnd_1', $cardPayment->fresh()->provider_refund_id);
     }
 }

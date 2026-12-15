@@ -14,6 +14,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -95,7 +96,13 @@ class RaceForm
                     DateTimePicker::make('edit_deadline_at')->label('ผู้แข่งแก้ข้อมูลเองได้ถึง')->native(false)->seconds(false)
                         ->helperText('เว้นว่าง = หนึ่งวันก่อนวันแข่ง'),
                     TextInput::make('capacity')->label('รับสมัครรวมทั้งงาน')->numeric()->minValue(1)->suffix('ที่')->placeholder('ไม่จำกัดรวม')
-                        ->helperText('หนึ่งใบสมัครนับหนึ่งที่ ทีมคู่ก็นับหนึ่ง ใช้ร่วมกันทุกประเภท จำกัดแยกต่อประเภทได้อีกในแท็บประเภท'),
+                        ->helperText('หนึ่งใบสมัครนับหนึ่งที่ ทีมคู่ก็นับหนึ่ง ใช้ร่วมกันทุกประเภท จำกัดแยกต่อรุ่นได้ด้านล่าง และต่อประเภทในแท็บประเภท'),
+                    Fieldset::make('จำนวนรับต่อรุ่น')
+                        ->columns(['default' => 1, 'sm' => 3])
+                        ->schema(collect(RaceDefaults::DIVISION_CAPACITIES)->keys()->map(fn (string $key) => TextInput::make('division_capacities.'.$key)
+                            ->label(Race::divisionLabel($key))->numeric()->minValue(1)->suffix($key === 'adult-2' ? 'ทีม' : 'ที่')->placeholder('ไม่จำกัด')
+                        )->all())
+                        ->columnSpanFull(),
                     TextInput::make('name_change_limit')->label('เปลี่ยนชื่อผู้แข่งได้')->numeric()->minValue(0)->maxValue(5)->suffix('ครั้งต่อคน')->default(1)->required()
                         ->helperText('หลังชำระแล้วผู้แข่งเปลี่ยนชื่อเองได้กี่ครั้ง รวมถึงให้คนอื่นแข่งแทน 0 = เปลี่ยนไม่ได้ (ผู้สมัครยกเลิกเองไม่ได้)'),
                     TextInput::make('hold_minutes')->label('กันที่ระหว่างรอชำระ')->numeric()->minValue(10)->maxValue(1440)->suffix('นาที')->default(30)->required(),
@@ -122,7 +129,7 @@ class RaceForm
                         ])
                         ->columns(2)
                         ->grid(['default' => 1, 'md' => 2])
-                        ->default(RaceDefaults::ageGroups())
+                        ->default([])
                         ->addActionLabel('เพิ่มช่วงอายุ')
                         ->reorderable(false)
                         ->helperText('เว้นช่อง "ถึง" ว่าง = อายุนั้นขึ้นไป ลบทุกช่วง = ไม่แยกกลุ่มอายุ')

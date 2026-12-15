@@ -300,7 +300,7 @@ class EntryPage extends Component
         }
 
         $this->validate(RaceAthleteForm::rules('form', $this->entry->race->shirtOptions(), $this->form, $this->entry->category->requiresGuardian())
-            + ['photo' => RaceAthletePhoto::rules()], RaceAthletePhoto::messages('photo'), RaceAthleteForm::names('form'));
+            + ['photo' => RaceAthletePhoto::rules()], RaceAthletePhoto::messages('photo') + RaceAthleteForm::messages('form'), RaceAthleteForm::names('form'));
 
         $data = array_merge($this->form, ['birth_date' => RaceAthleteForm::birthDate($this->form)]);
         $oldPhoto = $athlete->photo;

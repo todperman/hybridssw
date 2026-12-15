@@ -7,6 +7,7 @@ use App\Models\RaceAthlete;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
 use App\Rules\ThaiPhone;
+use App\Support\RaceAthleteForm;
 use App\Support\ThaiDate;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -65,6 +66,8 @@ class RaceEntryInfolist
                                     .($record->acceptedByGuardian() ? ' · ผู้ปกครองยอมรับแทน' : ''))
                                 ->placeholder('ยังไม่ยืนยัน (รอผู้แข่งเปิดลิงก์ในอีเมล)')
                                 ->color(fn (RaceAthlete $record) => $record->hasConfirmed() ? null : 'warning'),
+                            TextEntry::make('run_5k_minutes')->label('วิ่ง 5 กม. ปกติ')->placeholder('ยังไม่กรอก')
+                                ->formatStateUsing(fn (?int $state) => $state ? $state.' นาที · เพซ '.RaceAthleteForm::pacePerKm($state).' /กม.' : null),
                             TextEntry::make('shirt_size')->label('ไซซ์เสื้อ')->badge()->color('gray')->visible(fn (RaceAthlete $record) => $record->entry->race->givesShirt()),
                             TextEntry::make('birth_date')->label('วันเกิด')->formatStateUsing(fn (RaceAthlete $record) => $record->birth_date ? ThaiDate::short($record->birth_date) : '—'),
                             TextEntry::make('medical_note')->label('ข้อมูลสุขภาพ')->placeholder('—')->columnSpan(['lg' => 2]),

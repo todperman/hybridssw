@@ -47,6 +47,7 @@ class Race extends Model
             'edit_deadline_at' => 'datetime',
             'hold_minutes' => 'integer',
             'capacity' => 'integer',
+            'division_capacities' => 'array',
             'min_age' => 'integer',
             'age_groups' => 'array',
             'overall_prizes' => 'array',
@@ -54,6 +55,7 @@ class Race extends Model
             'show_faqs' => 'boolean',
             'show_map' => 'boolean',
             'registration_paused' => 'boolean',
+            'results_final_at' => 'datetime',
             'run_distance_m' => 'integer',
             'gives_shirt' => 'boolean',
             'rules_version' => 'integer',
@@ -184,6 +186,21 @@ class Race extends Model
     public function entries(): HasMany
     {
         return $this->hasMany(RaceEntry::class);
+    }
+
+    public function timingTokens(): HasMany
+    {
+        return $this->hasMany(RaceTimingToken::class);
+    }
+
+    public function passings(): HasMany
+    {
+        return $this->hasMany(RacePassing::class);
+    }
+
+    public function results(): HasMany
+    {
+        return $this->hasMany(RaceResult::class);
     }
 
     public function coupons(): HasMany
@@ -481,6 +498,43 @@ class Race extends Model
     public function remaining(): ?int
     {
         return $this->capacity === null ? null : max(0, $this->capacity - $this->takenCount());
+    }
+
+    /** ชื่อรุ่นของคีย์จาก RaceCategory::division() เช่น "ผู้ใหญ่เดี่ยว" */
+    public static function divisionLabel(string $key): string
+    {
+        return match (true) {
+            $key === 'youth' => 'เด็ก',
+            $key === 'adult-1' => 'ผู้ใหญ่เดี่ยว',
+            $key === 'adult-2' => 'ผู้ใหญ่คู่',
+            default => 'ผู้ใหญ่ทีม '.substr($key, 6).' คน',
+        };
+    }
+
+    /** จำนวนรับของรุ่น (ใบสมัคร ทีมนับหนึ่ง) null = ไม่จำกัดแยกรุ่น */
+    public function divisionCapacity(string $key): ?int
+    {
+        $value = ($this->division_capacities ?? [])[$key] ?? null;
+
+        return is_numeric($value) && (int) $value > 0 ? (int) $value : null;
+    }
+
+    /** ใบที่กันที่อยู่ในรุ่นนี้ (ทุกประเภทในรุ่นรวมกัน) */
+    public function divisionTaken(string $key): int
+    {
+        $ids = $this->categories()->get(['id', 'team_size', 'max_age'])
+            ->filter(fn (RaceCategory $c) => $c->division() === $key)
+            ->pluck('id');
+
+        return $ids->isEmpty() ? 0 : $this->holdingEntries()->whereIn('race_category_id', $ids)->count();
+    }
+
+    /** ที่ว่างของรุ่น null = ไม่จำกัดแยกรุ่น */
+    public function divisionRemaining(string $key): ?int
+    {
+        $capacity = $this->divisionCapacity($key);
+
+        return $capacity === null ? null : max(0, $capacity - $this->divisionTaken($key));
     }
 
     public function holdingEntries(): HasMany

@@ -48,8 +48,13 @@
             $featured = $save > 0;
             $allFull = $group->every(fn ($c) => $c['remaining'] !== null && $c['remaining'] <= 0);
             $ages = $group->map(fn ($c) => $c['category']->ageLabel())->unique();
+            // จำนวนรับของรุ่น (ผู้ใหญ่เดี่ยว ผู้ใหญ่คู่ เด็ก) ใช้ร่วมกันทุกแถวในบัตร
+            $divisionCap = $race->divisionCapacity($head->division());
+            $divisionLeft = $divisionCap !== null ? $race->divisionRemaining($head->division()) : null;
+            $divisionUnit = $group->every(fn ($c) => $c['category']->isTeam()) ? 'ทีม' : ($group->contains(fn ($c) => $c['category']->isTeam()) ? 'ที่ ลงเดี่ยวหรือคู่' : 'คน');
 
             $features = array_values(array_filter([
+                $divisionCap ? 'รับ '.number_format($divisionCap).' '.$divisionUnit.($divisionLeft > 0 && $divisionLeft <= 20 ? ' · เหลือ '.$divisionLeft : '') : null,
                 $youth
                     ? ($ages->count() === 1 ? $ages->first().' ณ วันแข่ง' : null)
                     : ($head->isTeam()
