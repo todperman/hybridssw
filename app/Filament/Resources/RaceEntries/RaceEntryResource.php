@@ -10,12 +10,14 @@ use App\Models\Race;
 use App\Models\RaceCategory;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
+use App\Support\RaceAthletePhoto;
 use BackedEnum;
 use Filament\Actions\ViewAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -86,6 +88,12 @@ class RaceEntryResource extends Resource
                 TextColumn::make('reference')->label('เลขใบสมัคร')->fontFamily('mono')->weight('bold')->copyable()
                     ->searchable()
                     ->description(fn (RaceEntry $r) => $r->bib ? 'BIB '.$r->bib : null),
+                // รูปโปรไฟล์ของผู้แข่งทุกคนในใบ (คนที่ยังไม่อัปโหลดเป็นวงกลมอักษรแรกของชื่อ) รูปนี้ขึ้นจอในสนามวันแข่ง
+                ImageColumn::make('photos')->label('รูป')
+                    ->state(fn (RaceEntry $r) => $r->athletes->sortBy('position')
+                        ->map(fn ($a) => $a->photo ? url($a->photoUrl()) : RaceAthletePhoto::placeholder($a->first_name))->values()->all())
+                    ->circular()->stacked()->imageHeight(44)->ring(2)->overlap(3)
+                    ->extraImgAttributes(['loading' => 'lazy', 'class' => 'object-cover']),
                 TextColumn::make('athletes_list')->label('ผู้แข่ง')
                     ->state(fn (RaceEntry $r) => $r->athletes->sortBy('position')->map(fn ($a) => $a->fullName().match (true) {
                         $r->race->consentEnabled() && $r->holdsPlace() => $a->hasValidConsent($r) ? '' : ' (รอเซ็น)',

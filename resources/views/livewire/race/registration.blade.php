@@ -151,7 +151,7 @@
                                 @if ($guardian)
                                     <span class="chip bg-accent-light/60 text-ink">ผู้ปกครองยืนยันแทน</span>
                                 @elseif (! $isSelf)
-                                    <span class="chip bg-mist text-muted">@svg('lucide-mail', 'h-3.5 w-3.5') ได้ลิงก์ยืนยันทางอีเมลหลังชำระ</span>
+                                    <span class="chip bg-mist text-muted">@svg('lucide-mail', 'h-3.5 w-3.5') {{ $race->consentEnabled() ? 'ได้ลิงก์ทางอีเมลเพื่ออ่านและเซ็นแบบยินยอมเอง' : 'ได้ลิงก์ยืนยันทางอีเมลหลังชำระ' }}</span>
                                 @endif
                             </div>
                             <div class="p-5 sm:p-6">

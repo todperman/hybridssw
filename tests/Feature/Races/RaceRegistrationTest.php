@@ -304,13 +304,17 @@ class RaceRegistrationTest extends TestCase
         $this->assertTrue($entry->hold_expires_at->eq(now()->addHours(24)));
 
         $this->assertSame(route('race.athlete', $seat->claim_token), $link);
-        $this->get($link)->assertRedirect(route('login'));
+        // คู่ยังไม่มีบัญชี ไปหน้าสร้างบัญชีนักกีฬา (ไม่ใช่หน้าเข้าสู่ระบบของยิม)
+        $this->get($link)->assertRedirect(route('race.signup'));
 
-        // ผู้สมัครเองใช้ลิงก์ของคู่ไม่ได้
+        // ผู้สมัครเองใช้ลิงก์ของคู่ไม่ได้ บอกตั้งแต่เปิดหน้า ไม่มีฟอร์มให้เซ็นเปล่า ๆ
         Livewire::actingAs($entry->user)->test(AthleteJoin::class, ['token' => $seat->claim_token])
+            ->assertSee('หน้านี้สำหรับ มิ้นท์ ใจดี')
+            ->assertDontSee('ยืนยันข้อมูลและเซ็น')
             ->set('rulesRead', true)->set('acceptRules', true)->set('consent', $this->consentFor('มิ้นท์ ใจดี'))
             ->call('confirm')
-            ->assertSet('error', 'คุณเป็นผู้สมัครของใบนี้ ลิงก์นี้สำหรับ มิ้นท์ ใจดี ให้ส่งลิงก์ให้เขาเปิดเอง');
+            ->assertSet('error', null);
+        $this->assertNull($seat->fresh()->user_id);
 
         $mate = $this->makeRacer(['email' => 'mate@example.test']);
         Livewire::actingAs($mate)->test(AthleteJoin::class, ['token' => $seat->claim_token])

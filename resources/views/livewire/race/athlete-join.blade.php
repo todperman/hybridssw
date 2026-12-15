@@ -37,6 +37,41 @@
                 <p class="font-display text-[18px] font-bold text-ink">ลิงก์นี้ใช้ไม่ได้แล้ว</p>
                 <p class="mt-1 text-[14.5px] text-muted">ใบสมัครอาจถูกยกเลิก หมดเวลาชำระ หรือที่นั่งนี้ถูกยืนยันด้วยบัญชีอื่นแล้ว ติดต่อ {{ $by }} หรือทีมงาน</p>
             </div>
+        @elseif ($blocker = $this->blocker())
+            {{-- บัญชีที่เข้าสู่ระบบอยู่ไม่ใช่ของเจ้าของที่นั่งนี้ บอกก่อนกรอก พร้อมทางไปต่อ --}}
+            <div class="card overflow-hidden">
+                <div class="flex items-start gap-4 p-5 sm:p-6">
+                    <span class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent-light text-accent-ink">@svg('lucide-user-round-x', 'h-5 w-5')</span>
+                    <div class="min-w-0">
+                        <h2 class="font-display text-[19px] font-extrabold leading-snug text-ink">หน้านี้สำหรับ {{ $me->fullName() }}</h2>
+                        <p class="mt-1.5 text-[14.5px] leading-relaxed text-muted">
+                            ตอนนี้เข้าสู่ระบบด้วยบัญชีของ <span class="font-semibold text-ink">{{ $blocker['account'] }}</span>
+                            @switch($blocker['reason'])
+                                @case('owner') ซึ่งเป็นผู้สมัครใบนี้ @break
+                                @case('teammate') ซึ่งเป็นผู้แข่งอีกคนในใบนี้ @break
+                                @default ซึ่งมีชื่อลงแข่งในใบสมัคร {{ $blocker['reference'] }} ของงานนี้แล้ว (ลงได้คนละหนึ่งใบ)
+                            @endswitch
+                            {{ $race->consentEnabled() ? 'ผู้แข่งแต่ละคนต้องเซ็นแบบยินยอมด้วยบัญชีของตัวเอง' : 'ผู้แข่งแต่ละคนต้องยืนยันด้วยบัญชีของตัวเอง' }}
+                        </p>
+                    </div>
+                </div>
+                <div class="space-y-3 border-t border-line bg-mist/40 p-5 sm:p-6">
+                    <button type="button" wire:click="switchAccount" wire:loading.attr="disabled" class="race-cta w-full sm:w-auto">
+                        @svg('lucide-repeat', 'h-4 w-4') ให้ {{ $me->first_name }} {{ $race->consentEnabled() ? 'เซ็น' : 'ยืนยัน' }}บนเครื่องนี้
+                    </button>
+                    <p class="text-[13.5px] leading-relaxed text-muted">
+                        ระบบจะออกจากบัญชีของ {{ $blocker['account'] }} แล้วให้ {{ $me->first_name }} เข้าสู่ระบบหรือสร้างบัญชีของตัวเอง เสร็จแล้วกลับมาที่หน้านี้
+                        @if ($blocker['reason'] === 'owner' && $e->isPending())
+                            พอ {{ $me->first_name }} {{ $race->consentEnabled() ? 'เซ็น' : 'ยืนยัน' }}แล้ว เข้าสู่ระบบด้วยบัญชีของคุณอีกครั้งเพื่อชำระเงิน
+                        @endif
+                    </p>
+                    @if ($blocker['reason'] !== 'other_entry' && $e->isVisibleTo(auth()->user()))
+                        <a href="{{ route('race.entry', $e->reference) }}" wire:navigate class="inline-flex items-center gap-1.5 text-[14px] font-semibold text-brand-deep hover:underline">
+                            หรือส่งลิงก์ให้ {{ $me->first_name }} เปิดบนมือถือของตัวเอง @svg('lucide-chevron-right', 'h-4 w-4')
+                        </a>
+                    @endif
+                </div>
+            </div>
         @else
             @if ($error)
                 <div class="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[14.5px] text-red-800" role="alert">@svg('lucide-circle-alert', 'mt-0.5 h-5 w-5 shrink-0') <span>{{ $error }}</span></div>

@@ -3,11 +3,13 @@
 namespace App\Livewire\Race;
 
 use App\Exceptions\RaceException;
+use App\Livewire\Actions\Logout;
 use App\Models\RaceAthlete;
 use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
 use App\Support\RaceAthletePhoto;
 use App\Support\RaceConsentForm;
+use App\Support\RaceInvite;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
@@ -99,9 +101,56 @@ class AthleteJoin extends Component
         return $a->entry->holdsPlace() && ($a->user_id === null || $a->user_id === Auth::id());
     }
 
+    /**
+     * บัญชีที่เข้าสู่ระบบอยู่ใช้ยืนยันที่นั่งนี้ไม่ได้: บอกตั้งแต่เปิดหน้า ไม่ใช่หลังกรอก อ่าน และเซ็นจนจบแล้วค่อยเจอ
+     * (เจอบ่อยตอนสมัครคู่ด้วยกันแล้วเปิดลิงก์ของคู่บนมือถือของผู้สมัคร)
+     *
+     * @return array{reason: string, account: string, reference?: string}|null
+     */
+    public function blocker(): ?array
+    {
+        $user = Auth::user();
+        $athlete = $this->athlete;
+        $entry = $athlete->entry;
+
+        if (! $user || $athlete->user_id === $user->id) {
+            return null;
+        }
+
+        $account = $user->displayName();
+
+        if ($entry->isOwnedBy($user)) {
+            return ['reason' => 'owner', 'account' => $account];
+        }
+
+        if ($entry->athletes->contains(fn (RaceAthlete $a) => $a->id !== $athlete->id && $a->user_id === $user->id)) {
+            return ['reason' => 'teammate', 'account' => $account];
+        }
+
+        if ($other = $entry->race->athleteEntryFor($user, $entry->id)) {
+            return ['reason' => 'other_entry', 'account' => $account, 'reference' => $other->reference];
+        }
+
+        return null;
+    }
+
+    /** ออกจากบัญชีที่ใช้อยู่ แล้วให้เจ้าของที่นั่งเข้าสู่ระบบหรือสร้างบัญชีบนเครื่องนี้ เสร็จแล้วกลับมาที่ลิงก์นี้ */
+    public function switchAccount(Logout $logout): void
+    {
+        $athlete = $this->athlete;
+        $logout();
+        session()->put('url.intended', route('race.athlete', $this->token));
+
+        $this->redirect(RaceInvite::hasAccount($athlete) ? route('login') : route('race.signup'));
+    }
+
     public function confirm(RaceRegistrationService $races): void
     {
         $this->error = null;
+
+        if ($this->blocker()) {
+            return;
+        }
 
         $consent = $this->athlete->entry->race->consentEnabled();
 

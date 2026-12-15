@@ -84,6 +84,13 @@
                             <button type="button" @click="qr = ! qr" class="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-white px-4 text-[13.5px] font-semibold text-ink hover:bg-mist">
                                 @svg('lucide-qr-code', 'h-4 w-4') <span x-text="qr ? 'ซ่อน QR' : 'แสดง QR'">แสดง QR</span>
                             </button>
+                            @if ($a->claimUrl())
+                                <button type="button" wire:click="signOnThisDevice({{ $a->id }})"
+                                        wire:confirm="ออกจากบัญชีของคุณ แล้วให้ {{ $a->first_name }} เข้าสู่ระบบหรือสร้างบัญชีของตัวเองบนเครื่องนี้เพื่อเซ็น? เซ็นเสร็จแล้วเข้าสู่ระบบด้วยบัญชีของคุณอีกครั้ง{{ $e->isPending() ? 'เพื่อชำระเงิน' : '' }}"
+                                        class="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-white px-4 text-[13.5px] font-semibold text-ink hover:bg-mist">
+                                    @svg('lucide-smartphone', 'h-4 w-4') ให้ {{ $a->first_name }} เซ็นบนเครื่องนี้
+                                </button>
+                            @endif
                             @if ($a->claimUrl() && $a->email)
                                 <button type="button" wire:click="resendInvite({{ $a->id }})" class="inline-flex min-h-[40px] items-center gap-1.5 px-2 text-[13.5px] font-medium text-brand-deep hover:underline">
                                     @svg('lucide-mail', 'h-4 w-4') ส่งอีเมลอีกครั้ง

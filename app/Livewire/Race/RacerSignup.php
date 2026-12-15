@@ -7,6 +7,7 @@ use App\Models\Race;
 use App\Models\User;
 use App\Rules\ThaiPhone;
 use App\Services\Races\RaceNotifier;
+use App\Support\RaceInvite;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Livewire\Component;
@@ -34,6 +35,23 @@ class RacerSignup extends Component
     public string $password_confirmation = '';
 
     public bool $accept = false;
+
+    /** มาจากลิงก์ชวนของคู่หรือคนที่สมัครให้: บอกว่าใครสมัครให้ และเติมชื่อ อีเมล เบอร์ที่ผู้สมัครกรอกไว้ให้ */
+    public ?string $inviteNote = null;
+
+    public function mount(): void
+    {
+        if (! $athlete = RaceInvite::pending()) {
+            return;
+        }
+
+        $this->inviteNote = RaceInvite::note($athlete, 'สร้างบัญชี');
+        $this->first_name = (string) $athlete->first_name;
+        $this->last_name = (string) $athlete->last_name;
+        $this->nickname = (string) $athlete->nickname;
+        $this->email = strtolower(trim((string) $athlete->email));
+        $this->phone = (string) $athlete->phone;
+    }
 
     public function register(): void
     {

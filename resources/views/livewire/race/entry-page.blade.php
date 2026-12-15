@@ -64,7 +64,7 @@
                         <span class="text-sm text-muted">ยอดชำระ ({{ $e->priceLabel() }})</span>
                         <span class="font-display text-2xl font-bold text-ink">฿{{ number_format((float) $e->amount, 2) }}</span>
                     </div>
-                    <p class="text-sm text-muted">ชำระภายใน {{ $e->hold_expires_at->format('H:i') }} น. ไม่งั้นระบบจะปล่อยที่นี้ให้คนอื่น</p>
+                    <p class="text-sm text-muted">ชำระภายใน {{ $e->hold_expires_at->isToday() ? $e->hold_expires_at->format('H:i').' น.' : \App\Support\ThaiDate::shortTime($e->hold_expires_at) }} ไม่งั้นระบบจะปล่อยที่นี้ให้คนอื่น</p>
 
                     @if ($this->isPayer())
                         @if ($this->omise)
@@ -223,6 +223,11 @@
                         @endif
                     @else
                         <p class="rounded-xl bg-mist/60 px-4 py-3 text-sm text-muted">รอ {{ $e->user->displayName() }} ชำระเงิน หน้านี้จะอัปเดตเองเมื่อชำระสำเร็จ</p>
+                        {{-- เซ็นบนมือถือของผู้สมัคร: สลับกลับให้ผู้สมัครเข้าสู่ระบบมาชำระบนเครื่องนี้ --}}
+                        <button type="button" wire:click="switchToPayer" wire:confirm="ออกจากบัญชีของคุณ แล้วให้ {{ $e->user->displayName() }} เข้าสู่ระบบบนเครื่องนี้เพื่อชำระเงิน?"
+                                class="mt-2.5 inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-brand-deep hover:underline">
+                            @svg('lucide-repeat', 'h-4 w-4') ให้ {{ $e->user->displayName() }} ชำระบนเครื่องนี้
+                        </button>
                     @endif
 
                     @if ($payer)

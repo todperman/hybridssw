@@ -4,6 +4,7 @@ use App\Http\Controllers\PublicMediaController;
 use App\Http\Middleware\AuthenticateRaceTiming;
 use App\Http\Middleware\RequireRaceAccount;
 use App\Support\PublicMedia;
+use App\Support\RaceInvite;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -37,6 +38,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'race.account' => RequireRaceAccount::class,
             'race.timing' => AuthenticateRaceTiming::class,
         ]);
+
+        // ลิงก์ชวนผู้แข่ง (คู่) ส่วนใหญ่ยังไม่มีบัญชี ไปหน้าสร้างบัญชีนักกีฬาแทนหน้าเข้าสู่ระบบของยิม
+        $middleware->redirectGuestsTo(fn (Request $request) => RaceInvite::guestRedirect($request));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // API ตอบ JSON เสมอ แม้ฝั่งเรียกลืมส่ง Accept: application/json

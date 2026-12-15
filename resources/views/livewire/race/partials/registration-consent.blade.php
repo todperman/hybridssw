@@ -59,7 +59,7 @@
                 <p class="font-display text-[16.5px] font-bold text-ink">{{ $nameOf($i) }}</p>
                 <p class="mt-0.5 text-[14px] leading-relaxed text-muted">
                     เซ็นแบบของตัวเองผ่านลิงก์ ระบบส่งไปที่ <span class="font-medium text-ink">{{ $athletes[$i]['email'] ?? '' }}</span> ทันทีหลังกดยืนยัน
-                    ส่งต่อทาง LINE หรือให้สแกน QR จากหน้าใบสมัครก็ได้
+                    อยู่ด้วยกันตอนนี้ก็ให้เซ็นบนเครื่องนี้ได้จากหน้าใบสมัคร หรือคัดลอกลิงก์ ให้สแกน QR ก็ได้
                 </p>
                 @if ($minor)
                     <p class="mt-1.5 flex items-start gap-1.5 text-[13.5px] text-amber-800">@svg('lucide-users', 'mt-0.5 h-4 w-4 shrink-0') อายุยังไม่ถึง 20 ปี ผู้ปกครองต้องเซ็นร่วมด้วยตอนเปิดลิงก์</p>

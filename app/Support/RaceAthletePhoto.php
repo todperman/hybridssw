@@ -80,6 +80,25 @@ class RaceAthletePhoto
         return PublicMedia::url($path);
     }
 
+    /**
+     * รูปแทนของผู้แข่งที่ยังไม่มีรูป: วงกลมพร้อมอักษรแรกของชื่อ (SVG ในหน้าเอง ไม่เรียกบริการภายนอก)
+     * ชื่อไทยที่ขึ้นต้นด้วยสระหน้า (เ แ โ ใ ไ) ใช้สองตัวแรก เช่น "เอ"
+     */
+    public static function placeholder(?string $firstName): string
+    {
+        $name = trim((string) $firstName);
+        $first = mb_substr($name, 0, 1);
+        $initial = preg_match('/^[\x{0E40}-\x{0E44}]$/u', $first) ? mb_substr($name, 0, 2) : $first;
+        $initial = e(mb_strtoupper($initial !== '' ? $initial : '?'));
+
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+            .'<rect width="64" height="64" fill="#e3edf2"/>'
+            .'<text x="32" y="33" dy=".35em" text-anchor="middle" font-family="IBM Plex Sans Thai, Sarabun, sans-serif" font-size="26" font-weight="600" fill="#0f2a3f">'.$initial.'</text>'
+            .'</svg>';
+
+        return 'data:image/svg+xml;base64,'.base64_encode($svg);
+    }
+
     public static function delete(?string $path): void
     {
         if (filled($path)) {

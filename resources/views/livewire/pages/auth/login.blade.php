@@ -1,12 +1,24 @@
 <?php
 
 use App\Livewire\Forms\LoginForm;
+use App\Support\RaceInvite;
 use Illuminate\Support\Facades\Session;
 use Livewire\Volt\Component;
 
 new class extends Component
 {
     public LoginForm $form;
+
+    /** มาจากลิงก์ชวนของคู่หรือคนที่สมัครให้: บอกว่าใครสมัครให้ และเติมอีเมลที่ผู้สมัครกรอกไว้ */
+    public ?string $inviteNote = null;
+
+    public function mount(): void
+    {
+        if ($athlete = RaceInvite::pending()) {
+            $this->inviteNote = RaceInvite::note($athlete);
+            $this->form->email = strtolower(trim((string) $athlete->email));
+        }
+    }
 
     public function login(): void
     {
@@ -21,6 +33,18 @@ new class extends Component
 
     public function layout(): array
     {
+        if ($this->fromRace()) {
+            return [
+                'eyebrow' => 'Srisawan Hybrid Race',
+                'heading' => 'เข้าสู่ระบบ',
+                'headingAccent' => 'แล้วลงสนามกัน',
+                'lead' => 'บัญชีเดียวใช้สมัครแข่ง เซ็นแบบยินยอม ดูใบสมัครและ E-ticket',
+                'altHref' => route('race.signup'),
+                'altLabel' => 'ยังไม่มีบัญชี',
+                'altCta' => 'สร้างบัญชีนักกีฬา',
+            ];
+        }
+
         return [
             'eyebrow' => 'ยินดีต้อนรับกลับ',
             'heading' => 'พร้อมเทรน',
@@ -49,6 +73,12 @@ new class extends Component
         <h2 class="font-display text-3xl font-extrabold heading-th text-ink">เข้าสู่ระบบ</h2>
         <p class="mt-2 text-[15px] text-muted">กรอกอีเมลและรหัสผ่านที่ลงทะเบียนไว้</p>
     </div>
+
+    @if ($inviteNote)
+        <p class="fade-up d-1 mt-5 flex items-start gap-2.5 rounded-2xl bg-mist px-4 py-3 text-[14px] leading-relaxed text-ink">
+            @svg('lucide-mail-open', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep') <span>{{ $inviteNote }}</span>
+        </p>
+    @endif
 
     <x-auth-session-status class="fade-up d-1 mt-6" :status="session('status')" />
 
@@ -128,6 +158,12 @@ new class extends Component
         <p class="text-sm text-muted">ยังไม่มีบัญชี</p>
 
         <div class="mt-3 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+            @if ($this->fromRace())
+                <a href="{{ route('race.signup') }}" wire:navigate class="btn-ghost justify-center px-6 py-3">
+                    @svg('lucide-user-plus', 'h-4 w-4', ['stroke-width' => '1.9'])
+                    สร้างบัญชีนักกีฬา
+                </a>
+            @else
             @if (\App\Support\RegistrationRules::publicRegistrationOpen())
                 <a href="{{ route('register') }}" wire:navigate class="btn-ghost justify-center px-6 py-3">
                     @svg('lucide-user-plus', 'h-4 w-4', ['stroke-width' => '1.9'])
@@ -139,6 +175,7 @@ new class extends Component
                 @svg('lucide-users', 'h-4 w-4', ['stroke-width' => '1.9'])
                 สมัครเป็นเทรนเนอร์
             </a>
+            @endif
         </div>
     </div>
 </div>

@@ -5,6 +5,7 @@ namespace App\Livewire\Race;
 use App\Enums\PaymentStatus;
 use App\Enums\RaceEntryStatus;
 use App\Exceptions\RaceException;
+use App\Livewire\Actions\Logout;
 use App\Models\Payment;
 use App\Models\RaceAthlete;
 use App\Models\RaceConsent;
@@ -18,6 +19,7 @@ use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
 use App\Support\RaceAthletePhoto;
 use App\Support\RaceConsentForm;
+use App\Support\RaceInvite;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -462,6 +464,38 @@ class EntryPage extends Component
         RateLimiter::hit($key, 3600);
         $notify->inviteAthlete($athlete->setRelation('entry', $this->entry));
         $this->flash = 'ส่งลิงก์ไปที่ '.$athlete->email.' แล้ว';
+    }
+
+    /**
+     * สมัครคู่ด้วยกันบนมือถือเครื่องเดียว: ออกจากบัญชีผู้สมัคร แล้วให้ผู้แข่งคนนั้นเข้าสู่ระบบหรือสร้างบัญชีของตัวเอง
+     * เพื่อเซ็นผ่านลิงก์ของตัวเองบนเครื่องนี้ (ผู้แข่งต้องเซ็นด้วยบัญชีของตัวเอง)
+     */
+    public function signOnThisDevice(int $athleteId, Logout $logout): void
+    {
+        $athlete = $this->entry->athletes->firstWhere('id', $athleteId);
+
+        if (! $athlete || ! $athlete->claimUrl() || ! $this->isPayer() || ! $this->entry->holdsPlace()) {
+            return;
+        }
+
+        $logout();
+        session()->put('url.intended', $athlete->claimUrl());
+
+        $this->redirect(RaceInvite::hasAccount($athlete) ? route('login') : route('race.signup'));
+    }
+
+    /** ผู้แข่งเซ็นบนเครื่องของผู้สมัครเสร็จแล้ว: ออกจากระบบ ให้ผู้สมัครเข้าสู่ระบบกลับมาชำระที่หน้านี้ */
+    public function switchToPayer(Logout $logout): void
+    {
+        if ($this->isPayer() || ! $this->entry->isPending()) {
+            return;
+        }
+
+        $url = route('race.entry', $this->entry->reference);
+        $logout();
+        session()->put('url.intended', $url);
+
+        $this->redirect(route('login'));
     }
 
     public function canEdit(RaceAthlete $athlete): bool

@@ -1,8 +1,14 @@
 <div x-data="{ showPassword: false }">
     <div class="fade-up">
         <h2 class="font-display text-3xl font-extrabold heading-th text-ink">สร้างบัญชีนักกีฬา</h2>
-        <p class="mt-2 text-[15px] text-muted">ใช้เวลาไม่ถึงนาที แล้วไปเลือกประเภทการแข่งต่อได้ทันที</p>
+        <p class="mt-2 text-[15px] text-muted">{{ $inviteNote ? 'ใช้เวลาไม่ถึงนาที เติมข้อมูลที่ผู้สมัครกรอกไว้ให้แล้ว ตรวจให้ถูกแล้วตั้งรหัสผ่าน' : 'ใช้เวลาไม่ถึงนาที แล้วไปเลือกประเภทการแข่งต่อได้ทันที' }}</p>
     </div>
+
+    @if ($inviteNote)
+        <p class="fade-up d-1 mt-5 flex items-start gap-2.5 rounded-2xl bg-mist px-4 py-3 text-[14px] leading-relaxed text-ink">
+            @svg('lucide-mail-open', 'mt-0.5 h-4 w-4 shrink-0 text-brand-deep') <span>{{ $inviteNote }}</span>
+        </p>
+    @endif
 
     <form wire:submit="register" class="mt-8 space-y-4">
         <div class="grid gap-4 sm:grid-cols-2">
