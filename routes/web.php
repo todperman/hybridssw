@@ -9,6 +9,7 @@ use App\Http\Controllers\PublicPageController;
 use App\Http\Controllers\RaceConsentController;
 use App\Http\Controllers\RaceOmiseReturnController;
 use App\Http\Controllers\RacePageController;
+use App\Http\Controllers\RacePhotoPreviewController;
 use App\Http\Middleware\EnsureMemberIsApproved;
 use App\Http\Middleware\EnsureUserIsTrainer;
 use App\Livewire\Actions\Logout;
@@ -63,6 +64,8 @@ Route::prefix('race')->name('race.')->group(function () {
         Route::get('entries/{reference}/consents', [RaceConsentController::class, 'entry'])->name('entry.consents');
         Route::get('consents/{reference}', [RaceConsentController::class, 'show'])->name('consent');
         Route::get('join/{token}', AthleteJoin::class)->name('athlete');
+        // รูปตัวอย่างของรูปโปรไฟล์ที่เพิ่งเลือก (แทนลิงก์ของ Livewire ที่เซิร์ฟเวอร์จริงบล็อก)
+        Route::get('photo-preview', RacePhotoPreviewController::class)->name('photo-preview');
         // แดชบอร์ดของทีมจัดงาน (เปิดได้เฉพาะบัญชีหลังบ้าน ตรวจใน component)
         Route::get('{slug}/monitor', RaceMonitor::class)->name('monitor');
     });

@@ -4,7 +4,9 @@ namespace App\Support;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 /**
  * รูปโปรไฟล์ผู้แข่ง ใช้แสดงบนจอในสนามวันแข่ง (เจ้าของงานขอ 15 ธ.ค. 2569)
@@ -88,6 +90,19 @@ class RaceAthletePhoto
     public static function url(?string $path): ?string
     {
         return PublicMedia::url($path);
+    }
+
+    /**
+     * ลิงก์รูปตัวอย่างของไฟล์ที่เพิ่งเลือก ก่อนบันทึก ใช้แทน temporaryUrl() ของ Livewire
+     * (ชื่อไฟล์ชั่วคราวมักมี "==" ซึ่งเซิร์ฟเวอร์จริงบล็อก ดู RacePhotoPreviewController)
+     */
+    public static function previewUrl(mixed $upload): ?string
+    {
+        if (! $upload instanceof TemporaryUploadedFile || ! $upload->isPreviewable()) {
+            return null;
+        }
+
+        return URL::temporarySignedRoute('race.photo-preview', now()->addMinutes(30)->endOfHour(), ['f' => bin2hex($upload->getFilename())], absolute: false);
     }
 
     /**

@@ -192,7 +192,7 @@
                                 <div class="flex justify-between gap-4 px-5 py-3">
                                     <dt class="text-muted">{{ $category->isTeam() ? 'ผู้แข่งคนที่ '.($i + 1) : 'ผู้แข่ง' }}</dt>
                                     <dd class="text-end">
-                                        @php($thumb = ($photos[$i] ?? null) && method_exists($photos[$i], 'isPreviewable') && $photos[$i]->isPreviewable() ? $photos[$i]->temporaryUrl() : null)
+                                        @php($thumb = \App\Support\RaceAthletePhoto::previewUrl($photos[$i] ?? null))
                                         @if ($thumb)<img src="{{ $thumb }}" alt="" class="mb-1.5 ms-auto h-11 w-11 rounded-full object-cover ring-2 ring-white">@endif
                                         <span class="font-semibold text-ink">{{ $a['first_name'] }} {{ $a['last_name'] }}</span>
                                         @if ($isSelf)<span class="chip ms-1 bg-mist text-muted">คุณ</span>@endif

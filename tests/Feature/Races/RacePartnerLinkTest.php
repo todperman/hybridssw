@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Livewire\Volt\Volt;
 use PHPUnit\Framework\Attributes\Test;
@@ -441,6 +442,34 @@ class RacePartnerLinkTest extends TestCase
         } finally {
             ini_set('memory_limit', $before);
         }
+    }
+
+    #[Test]
+    public function photo_previews_never_put_double_equals_in_the_url_which_the_live_server_blocks(): void
+    {
+        $race = $this->makeRace();
+        $owner = $this->makeRacer();
+
+        // base64 ของ "IMG_1234.jpeg" ลงท้ายด้วย "==" ลิงก์ของ Livewire จึงมี "==" และเซิร์ฟเวอร์จริงตอบ 403
+        $page = Livewire::actingAs($owner)->test(Registration::class, ['slug' => $race->slug])
+            ->call('chooseCategory', $this->category($race, 'คู่ ผสม')->id)
+            ->set('photos.1', UploadedFile::fake()->image('IMG_1234.jpeg', 400, 400));
+
+        $upload = $page->get('photos.1');
+        $this->assertStringContainsString('==', $upload->getFilename());
+
+        $url = RaceAthletePhoto::previewUrl($upload);
+        $this->assertStringStartsWith('/race/photo-preview?', $url);
+        $this->assertStringNotContainsString('=', str_replace(['f=', 'expires=', 'signature='], '', $url));
+        $page->assertSee($url);
+
+        $this->actingAs($owner)->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+
+        // ลิงก์ที่แก้เองใช้ไม่ได้ และออกนอกโฟลเดอร์ไฟล์ชั่วคราวไม่ได้
+        $this->actingAs($owner)->get(str_replace('signature=', 'signature=0', $url))->assertStatus(401);
+        $sneaky = URL::temporarySignedRoute('race.photo-preview', now()->addHour(), ['f' => bin2hex('../../.env')], absolute: false);
+        $this->actingAs($owner)->get($sneaky)->assertNotFound();
+        $this->assertNull(RaceAthletePhoto::previewUrl(null));
     }
 
     /** ใส่ EXIF Orientation ลงใน JPEG (ส่วน APP1 หลัง SOI) แบบที่กล้องมือถือเขียน */
