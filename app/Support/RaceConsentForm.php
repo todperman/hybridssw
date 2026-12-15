@@ -31,7 +31,20 @@ class RaceConsentForm
             'guardian_signature' => '',
             // แบบใบที่สองของประเภทเด็กคู่: ผู้ปกครองคนเดียวกับใบแรก ใช้ชื่อและลายเซ็นเดิม
             'same_as_first' => false,
+            // เซ็นบนเครื่องของผู้สมัคร: ผู้แข่งติ๊กยอมรับกติกาเองด้วย (ปกติยอมรับตอนเปิดลิงก์ของตัวเอง)
+            'accept_rules' => false,
         ];
+    }
+
+    /** กฎเพิ่มเมื่อผู้แข่งเซ็นบนเครื่องของผู้สมัคร: ต้องยอมรับกติกาการแข่งขันเองด้วย */
+    public static function inPersonRules(string $prefix): array
+    {
+        return [$prefix.'.accept_rules' => ['accepted']];
+    }
+
+    public static function inPersonMessages(string $prefix, string $firstName): array
+    {
+        return [$prefix.'.accept_rules.accepted' => 'ให้ '.$firstName.' ติ๊กยอมรับกติกาการแข่งขันด้วย'];
     }
 
     public static function athleteSigns(string $requirement): bool

@@ -71,7 +71,7 @@ class ListRaceEntries extends ListRecords
                         $a->genderLabel(), $a->birth_date?->format('Y-m-d'), $a->ageOn($e->race->event_starts_at ?? now()),
                         $a->email, ThaiPhone::format($a->phone), $a->run_5k_minutes, $a->shirt_size, $a->emergency_name, ThaiPhone::format($a->emergency_phone), $a->medical_note,
                         $a->accepted_at ? 'ฉบับที่ '.$a->rules_version.' · '.$a->accepted_at->format('Y-m-d H:i').($a->acceptedByGuardian() ? ' (ผู้ปกครอง)' : '') : 'ยังไม่ยืนยัน',
-                        ($c = $a->currentConsent()) ? $c->reference.' · '.$c->signed_at->format('Y-m-d H:i').($c->isPaper() ? ' (กระดาษ)' : '').($a->hasValidConsent($e) ? '' : ' · ต้องเซ็นใหม่') : 'ยังไม่เซ็น',
+                        ($c = $a->currentConsent()) ? $c->reference.' · '.$c->signed_at->format('Y-m-d H:i').($c->isPaper() ? ' (กระดาษ)' : '').($c->isInPerson() ? ' ('.$c->methodLabel().')' : '').($a->hasValidConsent($e) ? '' : ' · ต้องเซ็นใหม่') : 'ยังไม่เซ็น',
                         $c?->guardian_name ? $c->guardian_name.($c->relationshipLabel() ? ' ('.$c->relationshipLabel().')' : '') : '',
                         $a->photoUrl() ? url($a->photoUrl()) : '',
                         $e->user?->displayName(), $e->user?->email, ThaiPhone::format($e->user?->phone),

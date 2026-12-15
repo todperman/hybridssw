@@ -118,13 +118,20 @@ class RaceConsentTest extends TestCase
             ->assertDontSee('line.me', false)
             ->assertSee($partner->claimUrl())
             ->assertDontSee('ชำระเงินเพื่อยืนยันที่ของคุณ')
-            // ผู้สมัครเซ็นแทนคู่ไม่ได้
-            ->call('startSign', $partner->id)
-            ->assertSet('signing', null);
+            // อยู่ด้วยกันให้คู่เซ็นบนเครื่องนี้ได้ (ดูการทดสอบใน RacePartnerLinkTest) แต่คู่ต้องยอมรับกติกาเองด้วย
+            ->assertSee('ให้ มิ้นท์ เซ็นบนเครื่องนี้');
 
         try {
             app(RaceConsentService::class)->sign($partner, $this->consentFor('มิ้นท์ ใจดี'), $owner);
-            $this->fail('ผู้สมัครเซ็นแทนผู้แข่งผู้ใหญ่ไม่ได้');
+            $this->fail('คู่ที่เซ็นบนเครื่องของผู้สมัครต้องติ๊กยอมรับกติกาเอง');
+        } catch (RaceException $e) {
+            $this->assertStringContainsString('ให้ มิ้นท์ ติ๊กยอมรับกติกาการแข่งขันด้วย', $e->getMessage());
+        }
+
+        // คนอื่นที่ไม่ใช่ผู้สมัครเซ็นแทนไม่ได้
+        try {
+            app(RaceConsentService::class)->sign($partner, $this->consentFor('มิ้นท์ ใจดี') + ['accept_rules' => true], $this->makeRacer());
+            $this->fail('คนนอกใบเซ็นแทนไม่ได้');
         } catch (RaceException $e) {
             $this->assertStringContainsString('ผู้แข่งต้องเซ็นแบบของตัวเอง', $e->getMessage());
         }

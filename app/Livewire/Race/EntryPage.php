@@ -19,7 +19,6 @@ use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
 use App\Support\RaceAthletePhoto;
 use App\Support\RaceConsentForm;
-use App\Support\RaceInvite;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -75,6 +74,11 @@ class EntryPage extends Component
         $this->method = array_key_first($this->omiseMethods) ?? '';
         $this->flash = session('race_success') ?? session('race_info');
         $this->error = session('race_error');
+
+        // มาจากลิงก์ของผู้แข่งบนเครื่องของผู้สมัคร (?sign=) เปิดฟอร์มให้ผู้แข่งคนนั้นเซ็นบนเครื่องนี้เลย
+        if ($sign = (int) request()->query('sign')) {
+            $this->startSign($sign);
+        }
     }
 
     #[Computed]
@@ -386,7 +390,13 @@ class EntryPage extends Component
 
         return $athlete->consentRequirement($e) === RaceConsent::GUARDIAN
             ? $e->isOwnedBy(Auth::user())
-            : $athlete->user_id !== null && $athlete->user_id === Auth::id();
+            : ($athlete->user_id !== null && $athlete->user_id === Auth::id()) || $this->signsInPerson($athlete);
+    }
+
+    /** ผู้สมัครให้ผู้แข่งคนนี้ (ยังไม่มีบัญชีในใบ) เซ็นเองบนเครื่องนี้ได้ */
+    public function signsInPerson(RaceAthlete $athlete): bool
+    {
+        return RaceConsentService::canSignInPerson($this->entry, $athlete, Auth::user());
     }
 
     public function startSign(int $athleteId): void
@@ -428,8 +438,10 @@ class EntryPage extends Component
             return;
         }
 
-        $this->validate(RaceConsentForm::rules('consent', $athlete->consentRequirement($this->entry), $athlete->fullName()),
-            RaceConsentForm::messages('consent'), RaceConsentForm::names('consent'));
+        $inPerson = $this->signsInPerson($athlete);
+        $this->validate(RaceConsentForm::rules('consent', $athlete->consentRequirement($this->entry), $athlete->fullName())
+            + ($inPerson ? RaceConsentForm::inPersonRules('consent') : []),
+            RaceConsentForm::messages('consent') + RaceConsentForm::inPersonMessages('consent', $athlete->first_name), RaceConsentForm::names('consent'));
 
         try {
             $consents->sign($athlete, $this->consent, Auth::user(), ['ip' => request()->ip(), 'user_agent' => request()->userAgent()]);
@@ -442,7 +454,9 @@ class EntryPage extends Component
         $this->signing = null;
         $this->consent = [];
         unset($this->entry);
-        $this->flash = 'เซ็นแบบรับทราบความเสี่ยงของ '.$athlete->fullName().' แล้ว'.($this->entry->canPayNow() && $this->isPayer() ? ' ทุกคนเซ็นครบ ชำระเงินได้เลย' : '');
+        $this->flash = 'เซ็นแบบรับทราบความเสี่ยงของ '.$athlete->fullName().' แล้ว'
+            .($inPerson && filled($athlete->email) ? ' ส่งสำเนาไปที่ '.$athlete->email.' แล้ว' : '')
+            .($this->entry->canPayNow() && $this->isPayer() ? ' ทุกคนเซ็นครบ ชำระเงินได้เลย' : '');
     }
 
     /** ส่งลิงก์ยืนยันให้ผู้แข่งคนนี้อีกครั้ง (ผู้สมัครเท่านั้น จำกัด 3 ครั้งต่อชั่วโมงต่อใบ) */
@@ -464,24 +478,6 @@ class EntryPage extends Component
         RateLimiter::hit($key, 3600);
         $notify->inviteAthlete($athlete->setRelation('entry', $this->entry));
         $this->flash = 'ส่งลิงก์ไปที่ '.$athlete->email.' แล้ว';
-    }
-
-    /**
-     * สมัครคู่ด้วยกันบนมือถือเครื่องเดียว: ออกจากบัญชีผู้สมัคร แล้วให้ผู้แข่งคนนั้นเข้าสู่ระบบหรือสร้างบัญชีของตัวเอง
-     * เพื่อเซ็นผ่านลิงก์ของตัวเองบนเครื่องนี้ (ผู้แข่งต้องเซ็นด้วยบัญชีของตัวเอง)
-     */
-    public function signOnThisDevice(int $athleteId, Logout $logout): void
-    {
-        $athlete = $this->entry->athletes->firstWhere('id', $athleteId);
-
-        if (! $athlete || ! $athlete->claimUrl() || ! $this->isPayer() || ! $this->entry->holdsPlace()) {
-            return;
-        }
-
-        $logout();
-        session()->put('url.intended', $athlete->claimUrl());
-
-        $this->redirect(RaceInvite::hasAccount($athlete) ? route('login') : route('race.signup'));
     }
 
     /** ผู้แข่งเซ็นบนเครื่องของผู้สมัครเสร็จแล้ว: ออกจากระบบ ให้ผู้สมัครเข้าสู่ระบบกลับมาชำระที่หน้านี้ */

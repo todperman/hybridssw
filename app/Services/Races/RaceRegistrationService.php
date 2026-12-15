@@ -141,11 +141,11 @@ class RaceRegistrationService
                 throw new RaceException('คุณมีใบสมัครที่ยังรอเซ็นแบบหรือรอชำระ '.self::MAX_UNPAID.' ใบแล้ว ชำระหรือยกเลิกใบเดิมก่อนสมัครใบถัดไป');
             }
 
-            if ($registrantRaces && ($other = $race->athleteEntryFor($user))) {
-                throw new RaceException('คุณมีชื่อลงแข่งในใบสมัคร '.$other->reference.' แล้ว ถ้าจะสมัครให้คนอื่นเลือก "สมัครให้คนอื่น"');
+            if ($registrantRaces && ($other = $race->athleteEntryFor($user, team: $category->isTeam()))) {
+                throw new RaceException('คุณลงแข่ง'.self::formatName($category).'ไว้แล้วในใบสมัคร '.$other->reference.' ลงได้อย่างละหนึ่งใบ (เดี่ยวหนึ่ง คู่หนึ่ง) ถ้าจะสมัครให้คนอื่นเลือก "สมัครให้คนอื่น"');
             }
 
-            $this->assertEmailsFree($race, $athletes);
+            $this->assertEmailsFree($race, $athletes, category: $category);
 
             if ($race->capacity !== null && $race->takenCount() >= $race->capacity) {
                 throw new RaceException('รับสมัครครบ '.number_format($race->capacity).' ที่แล้ว');
@@ -185,13 +185,20 @@ class RaceRegistrationService
 
             foreach ($athletes as $i => $data) {
                 $self = $registrantRaces && $i === 0;
-                // ยอมรับกติกาแล้วตอนสมัคร: ผู้สมัครที่ลงแข่งเอง หรือผู้ปกครองยอมรับแทนเด็ก
-                $accepted = $self || $guardian;
+                // คู่หรือคนที่สมัครให้ เซ็นเองบนเครื่องนี้ตอนสมัคร (อยู่ด้วยกัน ไม่ต้องมีบัญชี)
+                $inPerson = ! $self && ! $guardian && $race->consentEnabled() && ! empty($consents[$i]);
+                // ยอมรับกติกาแล้วตอนสมัคร: ผู้สมัครที่ลงแข่งเอง ผู้ปกครองยอมรับแทนเด็ก หรือผู้แข่งเซ็นบนเครื่องนี้
+                $accepted = $self || $guardian || $inPerson;
+
+                if ($inPerson && empty($consents[$i]['accept_rules'])) {
+                    throw new RaceException('ให้ '.trim((string) ($data['first_name'] ?? '')).' ติ๊กยอมรับกติกาการแข่งขันด้วย');
+                }
 
                 $athlete = $entry->athletes()->create($this->athleteAttributes($data) + [
                     'position' => $i + 1,
                     'user_id' => $self ? $user->id : null,
-                    'claim_token' => $accepted ? null : RaceAthlete::newClaimToken(),
+                    // คนที่เซ็นบนเครื่องนี้ยังได้ลิงก์ไว้ผูกบัญชีของตัวเองภายหลัง (ไม่บังคับ)
+                    'claim_token' => $self || $guardian ? null : RaceAthlete::newClaimToken(),
                     'rules_version' => $accepted ? $race->rules_version : null,
                     'accepted_at' => $accepted ? now() : null,
                     'accepted_by_user_id' => $accepted ? $user->id : null,
@@ -225,6 +232,13 @@ class RaceRegistrationService
             $this->notify->inviteAthletes($fresh);
         }
 
+        // คนที่เซ็นบนเครื่องของผู้สมัคร ได้สำเนาทางอีเมลของตัวเอง
+        foreach ($fresh->athletes as $athlete) {
+            if (($consent = $athlete->currentConsent()) && $consent->isInPerson()) {
+                $this->notify->signedInPerson($athlete, $consent);
+            }
+        }
+
         return $entry;
     }
 
@@ -255,8 +269,8 @@ class RaceRegistrationService
                 throw new RaceException('บัญชีนี้มีชื่อเป็นผู้แข่งอีกคนในใบนี้แล้ว ลิงก์นี้สำหรับ '.$athlete->fullName());
             }
 
-            if ($other = $entry->race->athleteEntryFor($user, $entry->id)) {
-                throw new RaceException('บัญชีนี้มีชื่อลงแข่งในใบสมัคร '.$other->reference.' ของงานนี้แล้ว');
+            if ($other = $entry->race->athleteEntryFor($user, $entry->id, $entry->category->isTeam())) {
+                throw new RaceException('บัญชีนี้ลงแข่ง'.self::formatName($entry->category).'ไว้แล้วในใบสมัคร '.$other->reference.' ลงได้อย่างละหนึ่งใบ (เดี่ยวหนึ่ง คู่หนึ่ง)');
             }
 
             $attributes = $this->athleteAttributes($data);
@@ -264,7 +278,7 @@ class RaceRegistrationService
             $this->assertTeam($entry->race, $entry->category, $team);
 
             if (filled($attributes['email']) && strcasecmp($attributes['email'], (string) $athlete->email) !== 0) {
-                $this->assertEmailsFree($entry->race, [$attributes], $entry->id);
+                $this->assertEmailsFree($entry->race, [$attributes], $entry->id, $entry->category);
             }
 
             $athlete->update($attributes + [
@@ -292,6 +306,40 @@ class RaceRegistrationService
         $this->notify->athleteAccepted($claimed->fresh(['entry']));
 
         return $claimed;
+    }
+
+    /**
+     * ผู้แข่งที่เซ็นบนเครื่องของผู้สมัครไปแล้ว ผูกที่นั่งกับบัญชีของตัวเองภายหลัง (ไม่ต้องเซ็นซ้ำ)
+     * ได้เห็นใบสมัครและ E-ticket ในบัญชีของตัวเอง และแก้ข้อมูลของตัวเองได้
+     */
+    public function linkAccount(RaceAthlete $athlete, User $user): RaceAthlete
+    {
+        return DB::transaction(function () use ($athlete, $user) {
+            $entry = RaceEntry::whereKey($athlete->race_entry_id)->lockForUpdate()->with('race', 'category', 'athletes')->firstOrFail();
+            $athlete = $entry->athletes->firstWhere('id', $athlete->id);
+
+            if (! $athlete || ! $athlete->claim_token || $athlete->user_id !== null || ! $athlete->hasConfirmed()
+                || ! in_array($entry->status->value, RaceEntryStatus::holding(), true) || ! $entry->holdsPlace()) {
+                throw new RaceException('ลิงก์นี้ใช้ไม่ได้แล้ว');
+            }
+
+            if ($entry->isOwnedBy($user)) {
+                throw new RaceException('คุณเป็นผู้สมัครของใบนี้ ลิงก์นี้สำหรับ '.$athlete->fullName());
+            }
+
+            if ($entry->athletes->contains(fn (RaceAthlete $a) => $a->id !== $athlete->id && $a->user_id === $user->id)) {
+                throw new RaceException('บัญชีนี้มีชื่อเป็นผู้แข่งอีกคนในใบนี้แล้ว ลิงก์นี้สำหรับ '.$athlete->fullName());
+            }
+
+            if ($other = $entry->race->athleteEntryFor($user, $entry->id, $entry->category->isTeam())) {
+                throw new RaceException('บัญชีนี้ลงแข่ง'.self::formatName($entry->category).'ไว้แล้วในใบสมัคร '.$other->reference.' ลงได้อย่างละหนึ่งใบ (เดี่ยวหนึ่ง คู่หนึ่ง)');
+            }
+
+            $athlete->update(['user_id' => $user->id]);
+            AuditLog::record('race_athlete.linked', $entry, null, ['athlete' => $athlete->position], 'ผู้แข่งผูกบัญชีของตัวเองหลังเซ็นบนเครื่องของผู้สมัคร', $user);
+
+            return $athlete;
+        });
     }
 
     /** สมัครให้คนอื่นแต่ใส่อีเมลบัญชีตัวเอง ลิงก์ยืนยันจะวนกลับมาหาผู้สมัคร ผู้แข่งตัวจริงไม่ได้ยอมรับกติกา */
@@ -339,7 +387,7 @@ class RaceRegistrationService
         $this->assertTeam($entry->race, $entry->category, $team);
 
         if (filled($attributes['email']) && strcasecmp($attributes['email'], (string) $athlete->email) !== 0) {
-            $this->assertEmailsFree($entry->race, [$attributes], $entry->id);
+            $this->assertEmailsFree($entry->race, [$attributes], $entry->id, $entry->category);
         }
 
         $before = $athlete->only(array_keys($attributes));
@@ -526,24 +574,50 @@ class RaceRegistrationService
         }
     }
 
-    /** อีเมลของผู้แข่งต้องไม่อยู่ในใบสมัครอื่นที่ยังใช้งานได้ของงานเดียวกัน */
-    protected function assertEmailsFree(Race $race, array $athletes, ?int $exceptEntryId = null): void
+    /**
+     * อีเมลของผู้แข่งต้องไม่อยู่ในใบสมัครอื่นที่ยังใช้งานได้ของงานเดียวกันแบบเดียวกัน
+     * ลงได้อย่างละหนึ่งใบ: เดี่ยวหนึ่ง คู่หนึ่ง ($category ใช้ดูว่าใบนี้เป็นเดี่ยวหรือคู่ ไม่ส่งมา = ห้ามซ้ำทุกแบบ)
+     */
+    protected function assertEmailsFree(Race $race, array $athletes, ?int $exceptEntryId = null, ?RaceCategory $category = null): void
     {
-        $emails = array_values(array_filter(array_map(fn ($a) => strtolower(trim((string) ($a['email'] ?? ''))), $athletes)));
+        if ($clashes = $this->emailClashes($race, $athletes, $exceptEntryId, $category)) {
+            throw new RaceException('อีเมล '.reset($clashes).' ลงแข่ง'.($category ? self::formatName($category) : '').'ของงานนี้ไว้แล้ว ลงได้อย่างละหนึ่งใบ (เดี่ยวหนึ่ง คู่หนึ่ง)');
+        }
+    }
+
+    /**
+     * ผู้แข่งที่อีเมลมีชื่อในใบอื่นของงานนี้แบบเดียวกันอยู่แล้ว ใช้บอกในขั้นกรอกข้อมูลก่อนถึงขั้นเซ็น
+     *
+     * @return array<int, string> ลำดับผู้แข่ง => อีเมล
+     */
+    public function emailClashes(Race $race, array $athletes, ?int $exceptEntryId = null, ?RaceCategory $category = null): array
+    {
+        $emails = collect($athletes)->map(fn ($a) => strtolower(trim((string) ($a['email'] ?? ''))))->filter();
+
+        if ($emails->isEmpty()) {
+            return [];
+        }
 
         $taken = RaceAthlete::query()
-            ->whereIn('email', $emails)
+            ->whereIn('email', $emails->unique()->values()->all())
             ->whereHas('entry', fn ($q) => $q->where('race_id', $race->id)
                 ->when($exceptEntryId, fn ($q) => $q->whereKeyNot($exceptEntryId))
+                ->when($category, fn ($q) => $q->whereHas('category', fn ($c) => $category->isTeam() ? $c->where('team_size', '>', 1) : $c->where('team_size', 1)))
                 ->where(function ($q) {
                     $q->where('status', RaceEntryStatus::Confirmed->value)
                         ->orWhere(fn ($q) => $q->where('status', RaceEntryStatus::PendingPayment->value)->where('hold_expires_at', '>', now()));
                 }))
-            ->value('email');
+            ->pluck('email')
+            ->map(fn ($e) => strtolower(trim((string) $e)))
+            ->all();
 
-        if ($taken) {
-            throw new RaceException('อีเมล '.$taken.' มีใบสมัครของงานนี้อยู่แล้ว');
-        }
+        return $emails->filter(fn ($e) => in_array($e, $taken, true))->all();
+    }
+
+    /** "ประเภทคู่" หรือ "ประเภทเดี่ยว" ใช้ในข้อความที่บอกว่าลงซ้ำแบบเดียวกันไม่ได้ */
+    public static function formatName(RaceCategory $category): string
+    {
+        return $category->isTeam() ? 'ประเภทคู่' : 'ประเภทเดี่ยว';
     }
 
     protected function ageOn(mixed $birthDate, CarbonInterface $day): ?int

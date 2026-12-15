@@ -605,13 +605,18 @@ class Race extends Model
             ->first(fn (RaceEntry $e) => $e->holdsPlace());
     }
 
-    /** ใบที่บัญชีนี้มีชื่อเป็นผู้แข่ง หนึ่งคนลงแข่งได้ใบเดียวต่องาน */
-    public function athleteEntryFor(User $user, ?int $exceptEntryId = null): ?RaceEntry
+    /**
+     * ใบที่บัญชีนี้มีชื่อเป็นผู้แข่ง
+     * หนึ่งคนลงได้อย่างละหนึ่งใบต่องาน: เดี่ยวหนึ่งใบ คู่หนึ่งใบ (เจ้าของงาน 15 ธ.ค. 2569 หลังมีคนสร้างบัญชีที่สองเพื่อลงทั้งสองแบบ)
+     * $team: true = เฉพาะใบประเภทคู่ false = เฉพาะใบเดี่ยว null = ใบไหนก็ได้
+     */
+    public function athleteEntryFor(User $user, ?int $exceptEntryId = null, ?bool $team = null): ?RaceEntry
     {
         return $this->entries()
             ->whereIn('status', RaceEntryStatus::holding())
             ->whereHas('athletes', fn ($a) => $a->where('user_id', $user->id))
             ->when($exceptEntryId, fn ($q) => $q->whereKeyNot($exceptEntryId))
+            ->when($team !== null, fn ($q) => $q->whereHas('category', fn ($c) => $team ? $c->where('team_size', '>', 1) : $c->where('team_size', 1)))
             ->latest('id')
             ->get()
             ->first(fn (RaceEntry $e) => $e->holdsPlace());

@@ -28,6 +28,9 @@ class RaceConsent extends Model
 
     public const METHOD_PAPER = 'paper';
 
+    /** ผู้แข่งเซ็นเองบนเครื่องของผู้สมัคร (อยู่ด้วยกัน) ไม่ได้ใช้บัญชีของตัวเอง signed_by_user_id คือเจ้าของเครื่อง */
+    public const METHOD_IN_PERSON = 'in_person';
+
     /** บรรลุนิติภาวะเมื่ออายุครบ 20 ปีบริบูรณ์ (ป.พ.พ. มาตรา 19) */
     public const ADULT_AGE = 20;
 
@@ -121,6 +124,21 @@ class RaceConsent extends Model
         return $this->method === self::METHOD_PAPER;
     }
 
+    public function isInPerson(): bool
+    {
+        return $this->method === self::METHOD_IN_PERSON;
+    }
+
+    /** เซ็นอย่างไร เช่น "เซ็นออนไลน์" "เซ็นบนเครื่องของ ครูอาร์ต" "แบบกระดาษ" */
+    public function methodLabel(): string
+    {
+        return match ($this->method) {
+            self::METHOD_PAPER => 'แบบกระดาษ',
+            self::METHOD_IN_PERSON => 'เซ็นบนเครื่องของ '.($this->signer?->displayName() ?? 'ผู้สมัคร'),
+            default => 'เซ็นออนไลน์',
+        };
+    }
+
     public function relationshipLabel(): ?string
     {
         return self::RELATIONSHIPS[$this->guardian_relationship] ?? $this->guardian_relationship;
@@ -188,6 +206,6 @@ class RaceConsent extends Model
         return collect([
             $this->athlete_signs ? $this->signer_name : null,
             $this->guardian_required ? $this->guardian_name.' ('.$this->relationshipLabel().')' : null,
-        ])->filter()->implode(' และ ');
+        ])->filter()->implode(' และ ').($this->isInPerson() ? ' บนเครื่องของ '.($this->signer?->displayName() ?? 'ผู้สมัคร') : '');
     }
 }

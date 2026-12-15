@@ -58,7 +58,14 @@ class RaceInvite
         $entry = $athlete->entry;
         $by = $entry->user?->displayName() ?? 'ผู้สมัคร';
 
+        // เซ็นแล้วบนเครื่องของผู้สมัคร มาเพื่อผูกบัญชีอย่างเดียว
+        $why = match (true) {
+            $athlete->hasConfirmed() => 'เพื่อเห็นใบสมัครและ E-ticket ในบัญชีของตัวเอง ไม่ต้องเซ็นซ้ำ',
+            $entry->race->consentEnabled() => 'เพื่ออ่านและเซ็นแบบยินยอม',
+            default => 'เพื่อยืนยันการลงแข่ง',
+        };
+
         return $by.' สมัคร '.$entry->race->title().' ประเภท '.$entry->category->name.' ให้ '.$athlete->fullName()
-            .' '.$action.'ของ '.$athlete->first_name.' เอง'.($entry->race->consentEnabled() ? 'เพื่ออ่านและเซ็นแบบยินยอม' : 'เพื่อยืนยันการลงแข่ง');
+            .' '.$action.'ของ '.$athlete->first_name.' เอง'.$why;
     }
 }

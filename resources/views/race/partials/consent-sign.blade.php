@@ -7,6 +7,8 @@
     $categoryName  ประเภทการแข่ง
     $form          ค่าปัจจุบันของฟอร์ม (อ่านอย่างเดียว ใช้แสดงผล)
     $shareFrom     (ไม่บังคับ) ชื่อผู้แข่งคนแรก ถ้าใช้ผู้ปกครองคนเดียวกับแบบแรกได้ (ประเภทเด็กคู่)
+    $inPerson      (ไม่บังคับ) ผู้แข่งเซ็นเองบนเครื่องของผู้สมัคร: ['first' => ชื่อผู้แข่ง, 'owner' => ชื่อเจ้าของเครื่อง, 'email' => อีเมลผู้แข่ง, 'cancel' => action ของปุ่ม "ส่งลิงก์แทน" หรือ null]
+                   แสดงแถบบอกให้ส่งเครื่องให้ผู้แข่ง และช่องยอมรับกติกาของผู้แข่งเอง
 
     ต้องเลื่อนอ่านข้อความจนจบก่อน ช่องยอมรับและช่องเซ็นจึงใช้ได้ (readGate)
 --}}
@@ -21,7 +23,23 @@
         default => 'ผู้แข่งอ่านและเซ็นเอง',
     };
 @endphp
-<article class="card overflow-hidden" x-data="readGate(@js($prefix.'.read'))" wire:key="consent-{{ $id }}">
+<article id="consent-{{ $id }}" class="card scroll-mt-24 overflow-hidden" x-data="readGate(@js($prefix.'.read'))" wire:key="consent-{{ $id }}">
+    @if (! empty($inPerson))
+        {{-- เซ็นบนเครื่องของผู้สมัคร: บอกชัดว่าเครื่องนี้ต้องอยู่ในมือของผู้แข่งคนนี้ --}}
+        <div class="flex items-start gap-3 bg-[#041c28] px-5 py-4 text-white">
+            <span class="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10">@svg('lucide-smartphone', 'h-[18px] w-[18px]')</span>
+            <div class="min-w-0 flex-1">
+                <p class="font-display text-[15.5px] font-bold">ส่งเครื่องให้ {{ $inPerson['first'] }} อ่านและเซ็นเอง</p>
+                <p class="mt-0.5 text-[13px] leading-relaxed text-white/75">
+                    ไม่ต้องมีบัญชี ระบบบันทึกว่าเซ็นบนเครื่องของ {{ $inPerson['owner'] }}
+                    {{ filled($inPerson['email'] ?? null) ? 'และส่งสำเนาไปที่ '.$inPerson['email'] : '' }}
+                </p>
+            </div>
+            @if (! empty($inPerson['cancel']))
+                <button type="button" wire:click="{{ $inPerson['cancel'] }}" class="shrink-0 rounded-full px-2.5 py-1.5 text-[13px] font-semibold text-white/85 underline-offset-2 hover:underline">ส่งลิงก์แทน</button>
+            @endif
+        </div>
+    @endif
     <header class="card-head flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <div class="min-w-0">
             <h3 class="font-display text-[17px] font-bold text-ink">{{ $athleteName }}</h3>
@@ -52,6 +70,15 @@
         @if ($athleteSigns)
             <fieldset class="space-y-4">
                 <legend class="sr-only">ผู้เข้าแข่งขันลงนาม</legend>
+                @if (! empty($inPerson))
+                    <div>
+                        <label class="flex cursor-pointer items-start gap-3 text-[14.5px] leading-relaxed text-ink">
+                            <input type="checkbox" wire:model="{{ $prefix }}.accept_rules" class="mt-1 h-5 w-5 shrink-0 rounded border-line text-brand-deep focus:ring-brand-deep/30">
+                            <span>ฉัน ({{ $inPerson['first'] }}) อ่านและยอมรับ<a href="{{ route('race.rules', $race->slug) }}" target="_blank" rel="noopener" class="font-semibold text-brand-deep underline-offset-2 hover:underline">กติกาการแข่งขัน</a>แล้ว</span>
+                        </label>
+                        @error($prefix.'.accept_rules') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                @endif
                 <div>
                     <label class="flex cursor-pointer items-start gap-3 text-[14.5px] leading-relaxed text-ink">
                         <input type="checkbox" wire:model="{{ $prefix }}.agree" class="mt-1 h-5 w-5 shrink-0 rounded border-line text-brand-deep focus:ring-brand-deep/30">

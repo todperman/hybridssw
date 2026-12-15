@@ -18,6 +18,11 @@ class RaceAthletePhoto
 
     public const SIZE = 720;
 
+    /** รูปใหญ่สุดที่รับ (ล้านพิกเซล) กล้องมือถือรุ่นใหม่สุดถ่ายได้ราว 48–50 ล้าน */
+    public const MAX_PIXELS = 64_000_000;
+
+    public const TOO_LARGE = 'รูปนี้ใหญ่เกินกว่าที่ระบบรับได้ ลองแคปหน้าจอรูปนั้นแล้วใช้ภาพที่แคป หรือเอารูปออกแล้วเพิ่มภายหลังในหน้าใบสมัคร';
+
     /** ข้อความใต้ช่องอัปโหลด ใช้ทุกหน้าที่มีช่องรูป */
     public const NOTE = 'รูปนี้จะขึ้นบนจอในสนามวันแข่ง ตอนเรียกชื่อก่อนปล่อยตัวและตอนเข้าเส้นชัย ใช้รูปหน้าตรงที่เห็นหน้าชัด ไม่สวมแว่นกันแดดหรือหมวก';
 
@@ -47,26 +52,31 @@ class RaceAthletePhoto
             throw new \RuntimeException('ตอนนี้ระบบยังรับรูปไม่ได้ เอารูปออกแล้วส่งต่อไปก่อน เพิ่มรูปภายหลังได้ในหน้าใบสมัคร');
         }
 
-        $data = file_get_contents($file->getRealPath());
-        $image = @imagecreatefromstring($data);
+        $size = @getimagesize($file->getRealPath());
+
+        if (! $size || $size[0] < 1 || $size[1] < 1) {
+            throw new \RuntimeException('อ่านรูปนี้ไม่ได้');
+        }
+
+        // รูปจากมือถือรุ่นใหม่ 24–48 ล้านพิกเซล คลายออกมาใช้หน่วยความจำหลายร้อย MB
+        // PHP บน Windows นับหน่วยความจำของ GD รวมกับ memory_limit เกินแล้วพังเป็น 500 ที่ดักไม่ได้ (เจอจริง 15 ธ.ค. 2569)
+        // จองหน่วยความจำตามขนาดรูปก่อนเปิด ถ้าจองไม่ได้บอกผู้ใช้แทน
+        if ($size[0] * $size[1] > self::MAX_PIXELS || ! self::reserveMemory($size[0] * $size[1])) {
+            throw new \RuntimeException(self::TOO_LARGE);
+        }
+
+        $image = @imagecreatefromstring((string) file_get_contents($file->getRealPath()));
 
         if (! $image) {
             throw new \RuntimeException('อ่านรูปนี้ไม่ได้');
         }
 
-        $image = self::orient($image, $file);
-        $w = imagesx($image);
-        $h = imagesy($image);
-        $side = min($w, $h);
-        $out = imagecreatetruecolor(self::SIZE, self::SIZE);
-        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
-        // ตัดตรงกลางแนวนอน แนวตั้งค่อนขึ้นบนเล็กน้อย รูปคนหน้าจะไม่หลุด
-        imagecopyresampled($out, $image, 0, 0, intdiv($w - $side, 2), (int) round(($h - $side) * 0.3), self::SIZE, self::SIZE, $side, $side);
+        $out = self::square($image, self::orientation($file));
+        imagedestroy($image);
 
         ob_start();
         imagejpeg($out, null, 85);
         $jpeg = ob_get_clean();
-        imagedestroy($image);
         imagedestroy($out);
 
         $path = 'race-athletes/'.$raceId.'/'.Str::random(40).'.jpg';
@@ -106,14 +116,30 @@ class RaceAthletePhoto
         }
     }
 
-    /** หมุนรูปจากมือถือให้ตั้งตรงตามข้อมูลกล้อง */
-    protected static function orient(\GdImage $image, UploadedFile $file): \GdImage
+    /**
+     * ตัดสี่เหลี่ยมจัตุรัสตามรูปที่เห็น (ตรงกลางแนวนอน แนวตั้งค่อนขึ้นบนเล็กน้อย รูปคนหน้าจะไม่หลุด) ย่อเหลือ SIZE
+     * แล้วค่อยหมุนรูปเล็กให้ตั้งตรง ไม่หมุนรูปเต็มขนาดที่กินหน่วยความจำอีกเท่าตัว
+     * ตำแหน่งตัดคิดในรูปตามที่เห็นแล้วแปลงกลับเป็นตำแหน่งในไฟล์ก่อนหมุน (EXIF 3 = กลับหัว 6 = หมุนตามเข็ม 8 = ทวนเข็ม)
+     */
+    protected static function square(\GdImage $image, int $orientation): \GdImage
     {
-        if (! function_exists('exif_read_data') || ! in_array(strtolower($file->getClientOriginalExtension() ?: $file->extension()), ['jpg', 'jpeg'], true)) {
-            return $image;
-        }
+        $w = imagesx($image);
+        $h = imagesy($image);
+        $side = min($w, $h);
+        $spareX = $w - $side;
+        $spareY = $h - $side;
 
-        $orientation = (int) (@exif_read_data($file->getRealPath())['Orientation'] ?? 1);
+        [$x, $y] = match ($orientation) {
+            3 => [intdiv($spareX, 2), (int) round($spareY * 0.7)],
+            6 => [(int) round($spareX * 0.3), intdiv($spareY, 2)],
+            8 => [(int) round($spareX * 0.7), intdiv($spareY, 2)],
+            default => [intdiv($spareX, 2), (int) round($spareY * 0.3)],
+        };
+
+        $out = imagecreatetruecolor(self::SIZE, self::SIZE);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        imagecopyresampled($out, $image, 0, 0, $x, $y, self::SIZE, self::SIZE, $side, $side);
+
         $angle = match ($orientation) {
             3 => 180,
             6 => -90,
@@ -121,6 +147,52 @@ class RaceAthletePhoto
             default => 0,
         };
 
-        return $angle ? (imagerotate($image, $angle, 0) ?: $image) : $image;
+        if ($angle && ($rotated = imagerotate($out, $angle, 0))) {
+            imagedestroy($out);
+            $out = $rotated;
+        }
+
+        return $out;
+    }
+
+    /** ทิศของรูปจากข้อมูลกล้อง (EXIF Orientation) เฉพาะ JPEG */
+    protected static function orientation(UploadedFile $file): int
+    {
+        if (! function_exists('exif_read_data') || ! in_array(strtolower($file->getClientOriginalExtension() ?: $file->extension()), ['jpg', 'jpeg'], true)) {
+            return 1;
+        }
+
+        return (int) (@exif_read_data($file->getRealPath())['Orientation'] ?? 1);
+    }
+
+    /**
+     * เพิ่ม memory_limit ให้พอคลายรูปขนาดนี้ (GD ใช้ราว 5 ไบต์ต่อพิกเซล) เผื่อส่วนอื่นของคำขออีก 64 MB
+     * false = ต้องเพิ่มแต่เซิร์ฟเวอร์ไม่ยอมให้เพิ่ม
+     */
+    public static function reserveMemory(int $pixels): bool
+    {
+        $limit = self::bytes((string) ini_get('memory_limit'));
+
+        if ($limit <= 0) {
+            return true;
+        }
+
+        $needed = memory_get_usage(true) + $pixels * 5 + 64 * 1024 * 1024;
+
+        return $needed <= $limit || @ini_set('memory_limit', (string) $needed) !== false;
+    }
+
+    /** "128M" "1G" "512K" หรือจำนวนไบต์ เป็นไบต์ (-1 = ไม่จำกัด) */
+    protected static function bytes(string $value): int
+    {
+        $value = trim($value);
+        $number = (int) $value;
+
+        return match (strtoupper(substr($value, -1))) {
+            'G' => $number * 1024 ** 3,
+            'M' => $number * 1024 ** 2,
+            'K' => $number * 1024,
+            default => $number,
+        };
     }
 }

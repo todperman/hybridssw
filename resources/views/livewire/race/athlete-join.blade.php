@@ -37,7 +37,35 @@
                 <p class="font-display text-[18px] font-bold text-ink">ลิงก์นี้ใช้ไม่ได้แล้ว</p>
                 <p class="mt-1 text-[14.5px] text-muted">ใบสมัครอาจถูกยกเลิก หมดเวลาชำระ หรือที่นั่งนี้ถูกยืนยันด้วยบัญชีอื่นแล้ว ติดต่อ {{ $by }} หรือทีมงาน</p>
             </div>
-        @elseif ($blocker = $this->blocker())
+        @elseif (($blocker = $this->blocker()) && $blocker['reason'] === 'owner' && ($this->alreadySigned() || $this->inPersonUrl()))
+            {{-- ผู้สมัครเปิดลิงก์ของคู่บนเครื่องตัวเอง: ให้คู่เซ็นบนเครื่องนี้ได้เลย ไม่ต้องออกจากบัญชี --}}
+            @php($done = $this->alreadySigned())
+            <div class="card overflow-hidden">
+                <div class="flex items-start gap-4 p-5 sm:p-6">
+                    <span class="grid h-11 w-11 shrink-0 place-items-center rounded-full {{ $done ? 'bg-emerald-50 text-emerald-700' : 'bg-mist text-brand-deep' }}">@svg($done ? 'lucide-signature' : 'lucide-smartphone', 'h-5 w-5')</span>
+                    <div class="min-w-0">
+                        <h2 class="font-display text-[19px] font-extrabold leading-snug text-ink">{{ $done ? $me->first_name.' เซ็นแล้ว' : 'ให้ '.$me->first_name.' เซ็นบนเครื่องนี้' }}</h2>
+                        <p class="mt-1.5 text-[14.5px] leading-relaxed text-muted">
+                            @if ($done)
+                                {{ $me->fullName() }} {{ ($signed = $me->currentConsent()) ? 'เซ็นแล้ว ('.$signed->methodLabel().')' : 'ยืนยันแล้ว' }} ไม่ต้องทำอะไรเพิ่ม
+                            @else
+                                ลิงก์นี้สำหรับ {{ $me->fullName() }} ถ้าอยู่ด้วยกันตอนนี้ ส่งเครื่องให้ {{ $me->first_name }} อ่านและเซ็นเองได้เลย ไม่ต้องมีบัญชี ไม่ต้องออกจากบัญชีของคุณ
+                            @endif
+                        </p>
+                    </div>
+                </div>
+                <div class="space-y-3 border-t border-line bg-mist/40 p-5 sm:p-6">
+                    @if ($done)
+                        <a href="{{ route('race.entry', $e->reference) }}" wire:navigate class="race-cta w-full sm:w-auto">กลับไปหน้าใบสมัคร @svg('lucide-arrow-right', 'h-4 w-4')</a>
+                    @else
+                        <a href="{{ $this->inPersonUrl() }}" class="race-cta w-full sm:w-auto">@svg('lucide-smartphone', 'h-4 w-4') ให้ {{ $me->first_name }} เซ็นบนเครื่องนี้</a>
+                        <a href="{{ route('race.entry', $e->reference) }}" wire:navigate class="flex items-center gap-1.5 text-[14px] font-semibold text-brand-deep hover:underline">
+                            หรือส่งลิงก์ให้ {{ $me->first_name }} เปิดบนมือถือของตัวเอง @svg('lucide-chevron-right', 'h-4 w-4')
+                        </a>
+                    @endif
+                </div>
+            </div>
+        @elseif ($blocker)
             {{-- บัญชีที่เข้าสู่ระบบอยู่ไม่ใช่ของเจ้าของที่นั่งนี้ บอกก่อนกรอก พร้อมทางไปต่อ --}}
             <div class="card overflow-hidden">
                 <div class="flex items-start gap-4 p-5 sm:p-6">
@@ -49,7 +77,7 @@
                             @switch($blocker['reason'])
                                 @case('owner') ซึ่งเป็นผู้สมัครใบนี้ @break
                                 @case('teammate') ซึ่งเป็นผู้แข่งอีกคนในใบนี้ @break
-                                @default ซึ่งมีชื่อลงแข่งในใบสมัคร {{ $blocker['reference'] }} ของงานนี้แล้ว (ลงได้คนละหนึ่งใบ)
+                                @default ซึ่งลงแข่ง{{ $e->category->isTeam() ? 'ประเภทคู่' : 'ประเภทเดี่ยว' }}ไว้แล้วในใบสมัคร {{ $blocker['reference'] }} (ลงได้อย่างละหนึ่งใบ: เดี่ยวหนึ่ง คู่หนึ่ง)
                             @endswitch
                             {{ $race->consentEnabled() ? 'ผู้แข่งแต่ละคนต้องเซ็นแบบยินยอมด้วยบัญชีของตัวเอง' : 'ผู้แข่งแต่ละคนต้องยืนยันด้วยบัญชีของตัวเอง' }}
                         </p>
@@ -70,6 +98,29 @@
                             หรือส่งลิงก์ให้ {{ $me->first_name }} เปิดบนมือถือของตัวเอง @svg('lucide-chevron-right', 'h-4 w-4')
                         </a>
                     @endif
+                </div>
+            </div>
+        @elseif ($this->alreadySigned())
+            {{-- เซ็นแล้วบนเครื่องของผู้สมัคร: ผูกที่นั่งกับบัญชีนี้อย่างเดียว ไม่ต้องเซ็นซ้ำ --}}
+            @php($signed = $me->currentConsent())
+            @if ($error)
+                <div class="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[14.5px] text-red-800" role="alert">@svg('lucide-circle-alert', 'mt-0.5 h-5 w-5 shrink-0') <span>{{ $error }}</span></div>
+            @endif
+            <div class="card overflow-hidden">
+                <div class="flex items-start gap-4 p-5 sm:p-6">
+                    <span class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-700">@svg('lucide-signature', 'h-5 w-5')</span>
+                    <div class="min-w-0">
+                        <h2 class="font-display text-[19px] font-extrabold leading-snug text-ink">คุณเซ็นแล้ว ไม่ต้องเซ็นซ้ำ</h2>
+                        <p class="mt-1.5 text-[14.5px] leading-relaxed text-muted">
+                            {{ $me->fullName() }} {{ $signed ? $signed->methodLabel().' เมื่อ '.\App\Support\ThaiDate::shortTime($signed->signed_at).' เลขที่ '.$signed->reference : 'ยืนยันแล้ว' }}
+                            ผูกที่นั่งนี้กับบัญชี <span class="font-semibold text-ink">{{ auth()->user()->displayName() }}</span> เพื่อดูใบสมัครและ E-ticket ในบัญชีของคุณเอง และแก้ข้อมูลของตัวเองได้
+                        </p>
+                    </div>
+                </div>
+                <div class="border-t border-line bg-mist/40 p-5 sm:p-6">
+                    <button type="button" wire:click="linkAccount" wire:loading.attr="disabled" class="race-cta w-full sm:w-auto">
+                        @svg('lucide-link', 'h-4 w-4') ผูกกับบัญชีของฉัน
+                    </button>
                 </div>
             </div>
         @else

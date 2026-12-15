@@ -122,7 +122,7 @@
                 <footer class="mt-8 border-t border-line pt-3 text-[10.5px] leading-relaxed text-muted">
                     <p>
                         {{ $doc['version'] ?? 'ฉบับที่ '.$c->version }} ·
-                        {{ $c->isPaper() ? 'แบบกระดาษ บันทึกโดยทีมงาน' : 'เซ็นออนไลน์' }} {{ \App\Support\ThaiDate::longTime($c->signed_at) }}
+                        {{ $c->isPaper() ? 'แบบกระดาษ บันทึกโดยทีมงาน' : $c->methodLabel() }} {{ \App\Support\ThaiDate::longTime($c->signed_at) }}
                         @if ($c->ip) · IP {{ $staff ? $c->ip : preg_replace('/(\d+)$/', 'x', $c->ip) }} @endif
                         @if ($c->read_at) · เลื่อนอ่านจนจบก่อนเซ็น @endif
                     </p>

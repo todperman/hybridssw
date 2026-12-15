@@ -116,7 +116,7 @@
                                             <span class="block font-semibold text-ink">{{ $option ? ($team ? 'ฉันเป็นหนึ่งในทีม' : 'ฉันลงแข่งเอง') : ($team ? 'สมัครให้ทั้งทีม (ฉันไม่ได้ลงแข่ง)' : 'สมัครให้คนอื่น') }}</span>
                                             <span class="mt-0.5 block text-[13px] text-muted">
                                                 @if ($disabled)
-                                                    คุณมีชื่อลงแข่งในใบ {{ $this->alreadyRacing->reference }} แล้ว
+                                                    คุณลง{{ $team ? 'คู่' : 'เดี่ยว' }}ไว้แล้วในใบ {{ $this->alreadyRacing->reference }} ลงได้อย่างละหนึ่งใบ
                                                 @elseif ($option)
                                                     {{ $team ? 'คุณเป็นคนที่ 1 กรอกข้อมูลคู่เป็นคนที่ 2' : 'ใช้ข้อมูลจากบัญชีของคุณ' }}
                                                 @else

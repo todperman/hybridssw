@@ -70,6 +70,9 @@ class Registration extends Component
     /** แบบรับทราบความเสี่ยงที่เซ็นในหน้านี้ ตามลำดับผู้แข่ง (เฉพาะคนที่เซ็นที่นี่ ดู signers()) */
     public array $consents = [];
 
+    /** ลำดับผู้แข่งที่อยู่ด้วยกันและเซ็นเองบนเครื่องนี้เลย แทนการเปิดลิงก์บนมือถือของตัวเอง (ไม่ต้องมีบัญชี) */
+    public array $inPerson = [];
+
     /** ผู้สมัครลงแข่งเองเป็นคนที่ 1 (false = สมัครให้คนอื่นทั้งหมด) */
     public bool $forMe = true;
 
@@ -80,8 +83,8 @@ class Registration extends Component
         $this->slug = $slug;
         $race = $this->race;
 
-        $this->forMe = ! $this->alreadyRacing;
-        $this->athletes = [$this->forMe ? $this->prefill() : $this->blankAthlete(), $this->blankAthlete()];
+        $this->forMe = true;
+        $this->athletes = [$this->prefill(), $this->blankAthlete()];
 
         if ($this->categoryId && ($c = $this->categories->firstWhere('id', $this->categoryId)) && ! $c->isFull()) {
             $this->step = 2;
@@ -110,11 +113,16 @@ class Registration extends Component
         return $this->race->unpaidEntriesBy(Auth::user());
     }
 
-    /** ใบที่บัญชีนี้มีชื่อลงแข่งอยู่แล้ว (ลงแข่งได้ใบเดียว แต่ยังสมัครให้คนอื่นได้) */
+    /**
+     * ใบที่บัญชีนี้ลงแข่งแบบเดียวกับประเภทที่เลือกอยู่แล้ว (ลงได้อย่างละหนึ่งใบ: เดี่ยวหนึ่ง คู่หนึ่ง)
+     * ลงแบบนี้ไว้แล้วยังสมัครให้คนอื่นได้ ยังไม่เลือกประเภท = null
+     */
     #[Computed]
     public function alreadyRacing(): ?RaceEntry
     {
-        return $this->race->athleteEntryFor(Auth::user());
+        return $this->category && ! $this->category->requiresGuardian()
+            ? $this->race->athleteEntryFor(Auth::user(), team: $this->category->isTeam())
+            : null;
     }
 
     /** ผู้สมัครลงแข่งเองในใบนี้จริงหรือไม่ หลังหักเงื่อนไขประเภทเด็กและการมีใบอยู่แล้ว */
@@ -143,12 +151,41 @@ class Registration extends Component
         $signers = [];
 
         foreach (array_slice($this->athletes, 0, $this->teamSize()) as $i => $a) {
-            if ($this->guardianMode() || ($this->registrantRaces() && $i === 0)) {
+            if ($this->guardianMode() || ($this->registrantRaces() && $i === 0) || $this->signsHere($i)) {
                 $signers[$i] = RaceAthlete::requirementFor($this->guardianMode(), $this->birthDate($a));
             }
         }
 
         return $signers;
+    }
+
+    /** ผู้แข่งคนนี้ (ไม่ใช่ผู้สมัคร) เลือกเซ็นเองบนเครื่องนี้ */
+    public function signsHere(int $i): bool
+    {
+        return in_array($i, $this->inPerson, true)
+            && $i < $this->teamSize()
+            && ! $this->guardianMode()
+            && ! ($this->registrantRaces() && $i === 0);
+    }
+
+    /** คู่หรือคนที่สมัครให้อยู่ด้วยกัน: เซ็นบนเครื่องนี้เลย ไม่ต้องสร้างบัญชีหรือเปิดลิงก์ */
+    public function signHere(int $i): void
+    {
+        if (! in_array($i, $this->linkSigners(), true)) {
+            return;
+        }
+
+        $this->inPerson[] = $i;
+        $this->prepareConsents();
+        $this->js('document.getElementById("consent-consents-'.$i.'")?.scrollIntoView({ behavior: "smooth", block: "start" })');
+    }
+
+    /** เปลี่ยนใจ: ให้คนนี้เซ็นเองผ่านลิงก์บนมือถือของตัวเองแทน */
+    public function signByLink(int $i): void
+    {
+        $this->inPerson = array_values(array_diff($this->inPerson, [$i]));
+        unset($this->consents[$i]);
+        $this->resetValidation('consents.'.$i.'.*');
     }
 
     /** @return array<int, int> ผู้แข่งที่ต้องเซ็นเองผ่านลิงก์ (ลำดับ) */
@@ -220,7 +257,7 @@ class Registration extends Component
                 $set = array_filter($set, fn ($key) => ! str_contains($key, '.guardian_'), ARRAY_FILTER_USE_KEY);
             }
 
-            $rules += $set;
+            $rules += $set + ($this->signsHere($i) ? RaceConsentForm::inPersonRules('consents.'.$i) : []);
         }
 
         return $rules;
@@ -228,7 +265,9 @@ class Registration extends Component
 
     protected function consentMessages(): array
     {
-        return RaceConsentForm::messages('consents.0') + RaceConsentForm::messages('consents.1');
+        return RaceConsentForm::messages('consents.0') + RaceConsentForm::messages('consents.1')
+            + RaceConsentForm::inPersonMessages('consents.0', (string) ($this->athletes[0]['first_name'] ?? ''))
+            + RaceConsentForm::inPersonMessages('consents.1', (string) ($this->athletes[1]['first_name'] ?? ''));
     }
 
     /** เลือกว่าลงแข่งเองหรือสมัครให้คนอื่น สลับแล้วเติม/ล้างข้อมูลคนที่ 1 ให้ แต่ไม่ลบสิ่งที่พิมพ์ไว้เอง */
@@ -331,7 +370,7 @@ class Registration extends Component
 
         $this->categoryId = $id;
         $this->step = 2;
-        unset($this->category, $this->quote);
+        unset($this->category, $this->quote, $this->alreadyRacing);
 
         $this->applyCategoryDefaults($category);
         $this->toTop();
@@ -353,7 +392,16 @@ class Registration extends Component
                     $this->athletes[$i]['emergency_phone'] = (string) $user->phone;
                 }
             }
-        } elseif ($this->forMe && ! $this->alreadyRacing && $this->isBlank($this->athletes[0])) {
+        } elseif ($this->alreadyRacing) {
+            // ลงแบบนี้ไว้แล้ว: ใบนี้สมัครให้คนอื่น ล้างข้อมูลของตัวเองออกจากคนที่ 1
+            if ($this->isMine($this->athletes[0])) {
+                $this->athletes[0] = $this->blankAthlete();
+            }
+
+            $this->forMe = false;
+        } elseif ($this->isBlank($this->athletes[0])) {
+            // ยังไม่ได้ลงแบบนี้: เริ่มจากลงแข่งเอง (เช่น ลงเดี่ยวไว้แล้ว มาสมัครคู่ของตัวเอง)
+            $this->forMe = true;
             $this->athletes[0] = $this->prefill();
         }
     }
@@ -381,8 +429,25 @@ class Registration extends Component
 
         $this->validate($this->rules(), $this->photoMessages(), $this->attributeNames());
 
+        // ผู้แข่งที่ลงแบบเดียวกันในใบอื่นของงานนี้แล้ว บอกที่ช่องอีเมลตั้งแต่ขั้นนี้ ไม่ใช่หลังอ่านและเซ็นจนจบในขั้นถัดไป
+        $service = app(RaceRegistrationService::class);
+        $format = RaceRegistrationService::formatName($this->category);
+        $clashes = $service->emailClashes($this->race, array_slice($this->athletes, 0, $this->teamSize()), category: $this->category);
+
+        foreach ($clashes as $i => $email) {
+            $this->addError('athletes.'.$i.'.email', 'อีเมลนี้ลงแข่ง'.$format.'ของงานนี้ไว้แล้ว ลงได้อย่างละหนึ่งใบ (เดี่ยวหนึ่ง คู่หนึ่ง)');
+        }
+
+        if ($clashes) {
+            $this->error = (count($clashes) > 1 ? 'ผู้แข่ง '.count($clashes).' คน' : 'ผู้แข่ง '.$this->nameOf(array_key_first($clashes))).' ลงแข่ง'.$format.'ของงานนี้ไว้แล้ว '
+                .'คนหนึ่งลงได้อย่างละหนึ่งใบ (เดี่ยวหนึ่ง คู่หนึ่ง) เปลี่ยนเป็นคนอื่น หรือเลือกประเภทอีกแบบ';
+            $this->toTop();
+
+            return;
+        }
+
         try {
-            app(RaceRegistrationService::class)->assertTeam($this->race, $this->category, $this->team());
+            $service->assertTeam($this->race, $this->category, $this->team());
         } catch (RaceException $e) {
             $this->error = $e->getMessage();
             $this->toTop();
@@ -494,6 +559,11 @@ class Registration extends Component
         return collect(array_slice($this->athletes, 0, $this->teamSize()))
             ->map(fn (array $a) => array_merge($a, ['birth_date' => $this->birthDate($a)]))
             ->all();
+    }
+
+    protected function nameOf(int $i): string
+    {
+        return trim(($this->athletes[$i]['first_name'] ?? '').' '.($this->athletes[$i]['last_name'] ?? '')) ?: 'คนที่ '.($i + 1);
     }
 
     protected function birthDate(array $a): ?string

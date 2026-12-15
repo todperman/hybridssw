@@ -18,7 +18,7 @@
                     <span class="mt-1 block font-display text-[19px] font-extrabold">{{ $current->title() }}</span>
                     @if ($current->event_starts_at)<span class="block text-[13.5px] text-white/70">{{ \App\Support\ThaiDate::long($current->event_starts_at) }}</span>@endif
                 </span>
-                <span class="race-cta !min-h-[44px] !px-5 !text-[14px]">{{ $racing ? 'สมัครให้คนอื่น' : 'สมัคร' }}</span>
+                <span class="race-cta !min-h-[44px] !px-5 !text-[14px]">{{ $racingBoth ? 'สมัครให้คนอื่น' : ($racing ? 'สมัครเพิ่ม' : 'สมัคร') }}</span>
             </a>
         @endif
 

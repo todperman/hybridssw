@@ -229,11 +229,15 @@ class RaceRegistrationTest extends TestCase
         $this->assertNull($entry->partner()->accepted_at, 'คู่ต้องยอมรับกติกาเอง');
         $this->assertNull($entry->captain()->claim_token, 'ผู้สมัครที่ลงแข่งเองไม่ต้องมีลิงก์');
 
-        // อีเมลของคู่ใช้สมัครใบอื่นในงานเดียวกันไม่ได้
+        // คู่ลงคู่กับคนอื่นอีกใบไม่ได้ (ลงได้อย่างละหนึ่งใบ) แต่ลงเดี่ยวได้
         $other = $this->makeRacer();
-        $this->assertRaceError('มีใบสมัครของงานนี้อยู่แล้ว', fn () => $this->service()->register(
-            $this->category($race, 'เดี่ยว หญิง'), $other, [$this->athlete(['email' => 'partner@example.test', 'gender' => 'female'])],
+        $this->assertRaceError('อีเมล partner@example.test ลงแข่งประเภทคู่ของงานนี้ไว้แล้ว', fn () => $this->service()->register(
+            $this->category($race, 'คู่ ผสม'), $other, [$this->athlete(), $this->athlete(['email' => 'partner@example.test', 'gender' => 'female'])],
         ));
+        $singles = $this->service()->register(
+            $this->category($race, 'เดี่ยว หญิง'), $other, [$this->athlete(['email' => 'partner@example.test', 'gender' => 'female'])], registrantRaces: false,
+        );
+        $this->assertSame('partner@example.test', $singles->captain()->email);
     }
 
     #[Test]
@@ -307,9 +311,9 @@ class RaceRegistrationTest extends TestCase
         // คู่ยังไม่มีบัญชี ไปหน้าสร้างบัญชีนักกีฬา (ไม่ใช่หน้าเข้าสู่ระบบของยิม)
         $this->get($link)->assertRedirect(route('race.signup'));
 
-        // ผู้สมัครเองใช้ลิงก์ของคู่ไม่ได้ บอกตั้งแต่เปิดหน้า ไม่มีฟอร์มให้เซ็นเปล่า ๆ
+        // ผู้สมัครเปิดลิงก์ของคู่: ไม่มีฟอร์มให้เซ็นด้วยบัญชีของผู้สมัคร แต่ให้คู่เซ็นบนเครื่องนี้ได้เลย
         Livewire::actingAs($entry->user)->test(AthleteJoin::class, ['token' => $seat->claim_token])
-            ->assertSee('หน้านี้สำหรับ มิ้นท์ ใจดี')
+            ->assertSee('ให้ มิ้นท์ เซ็นบนเครื่องนี้')
             ->assertDontSee('ยืนยันข้อมูลและเซ็น')
             ->set('rulesRead', true)->set('acceptRules', true)->set('consent', $this->consentFor('มิ้นท์ ใจดี'))
             ->call('confirm')
@@ -389,12 +393,12 @@ class RaceRegistrationTest extends TestCase
         $this->assertTrue($mine->registrantRaces());
         $mine->update(['status' => RaceEntryStatus::Confirmed, 'confirmed_at' => now()]);
 
-        // ลงแข่งได้ใบเดียว แต่ยังสมัครให้คนอื่นได้อีก
-        $this->assertRaceError('มีชื่อลงแข่งในใบสมัคร', fn () => $this->enter($men, $user));
+        // ลงเดี่ยวซ้ำไม่ได้ (ลงได้อย่างละหนึ่งใบ: เดี่ยวหนึ่ง คู่หนึ่ง) แต่ยังสมัครให้คนอื่นได้อีก
+        $this->assertRaceError('ลงแข่งประเภทเดี่ยวไว้แล้วในใบสมัคร', fn () => $this->enter($men, $user));
         Livewire::actingAs($user)->test(Registration::class, ['slug' => $race->slug])
-            ->assertSet('forMe', false)
             ->call('chooseCategory', $men->id)
-            ->assertSee('คุณมีชื่อลงแข่งในใบ '.$mine->reference.' แล้ว');
+            ->assertSet('forMe', false)
+            ->assertSee('คุณลงเดี่ยวไว้แล้วในใบ '.$mine->reference.' ลงได้อย่างละหนึ่งใบ');
 
         $this->actingAs($user)->get(route('race.my'))->assertOk()->assertSee('ต้น กล้า')->assertSee('คุณเป็นผู้สมัคร');
     }

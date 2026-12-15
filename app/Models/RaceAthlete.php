@@ -89,9 +89,17 @@ class RaceAthlete extends Model
         return $this->accepted_at !== null && ($this->user_id !== null || $this->accepted_by_user_id !== null);
     }
 
+    /** ผู้ปกครองยอมรับแทนเด็ก (ประเภทเด็ก) ไม่นับผู้แข่งผู้ใหญ่ที่เซ็นเองบนเครื่องของผู้สมัคร */
     public function acceptedByGuardian(): bool
     {
-        return $this->user_id === null && $this->accepted_by_user_id !== null && $this->accepted_at !== null;
+        return $this->user_id === null && $this->accepted_by_user_id !== null && $this->accepted_at !== null
+            && (bool) $this->entry?->category?->requiresGuardian();
+    }
+
+    /** เซ็นและยอมรับกติกาแล้วบนเครื่องของผู้สมัคร ยังไม่ได้ผูกบัญชีของตัวเอง */
+    public function signedInPerson(): bool
+    {
+        return $this->user_id === null && $this->accepted_at !== null && ! $this->acceptedByGuardian();
     }
 
     /** แบบยินยอมทุกใบของผู้แข่งคนนี้ ใหม่สุดก่อน */
@@ -160,5 +168,11 @@ class RaceAthlete extends Model
     public function claimUrl(): ?string
     {
         return $this->claim_token && ! $this->hasConfirmed() ? route('race.athlete', $this->claim_token) : null;
+    }
+
+    /** ลิงก์ผูกที่นั่งกับบัญชีของผู้แข่งเอง หลังเซ็นบนเครื่องของผู้สมัครแล้ว (ไม่บังคับ) */
+    public function linkUrl(): ?string
+    {
+        return $this->claim_token && $this->user_id === null ? route('race.athlete', $this->claim_token) : null;
     }
 }

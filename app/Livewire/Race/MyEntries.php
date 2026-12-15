@@ -25,7 +25,9 @@ class MyEntries extends Component
         return view('livewire.race.my-entries', [
             'entries' => $entries,
             'current' => $current && $current->isOpen() ? $current : null,
+            // ลงครบทั้งเดี่ยวและคู่แล้ว ปุ่มด้านบนจึงเป็น "สมัครให้คนอื่น" ยังลงได้อีกแบบเป็น "สมัครเพิ่ม"
             'racing' => $current ? $current->athleteEntryFor($user) : null,
+            'racingBoth' => $current && $current->athleteEntryFor($user, team: true) && $current->athleteEntryFor($user, team: false),
         ])->layout('layouts.race', ['title' => 'งานแข่งของฉัน', 'noindex' => true]);
     }
 }

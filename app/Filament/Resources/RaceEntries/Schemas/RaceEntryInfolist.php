@@ -68,7 +68,7 @@ class RaceEntryInfolist
                                     $c = $record->currentConsent();
 
                                     return match (true) {
-                                        $record->hasValidConsent() => $c->reference.' · '.($c->isPaper() ? 'แบบกระดาษ' : 'เซ็นออนไลน์'),
+                                        $record->hasValidConsent() => $c->reference.' · '.$c->methodLabel(),
                                         $c !== null => 'ต้องเซ็นใหม่ (ชื่อหรืออายุเปลี่ยน)',
                                         default => 'ยังไม่เซ็น',
                                     };
@@ -87,7 +87,8 @@ class RaceEntryInfolist
                                 ->icon(fn (RaceAthlete $record) => $record->hasValidConsent() ? 'heroicon-o-check-badge' : 'heroicon-o-clock'),
                             TextEntry::make('accepted_at')->label('ยอมรับกติกา')
                                 ->formatStateUsing(fn (RaceAthlete $record) => 'ฉบับที่ '.$record->rules_version.' · '.$record->accepted_at?->format('d/m/Y H:i')
-                                    .($record->acceptedByGuardian() ? ' · ผู้ปกครองยอมรับแทน' : ''))
+                                    .($record->acceptedByGuardian() ? ' · ผู้ปกครองยอมรับแทน' : '')
+                                    .($record->signedInPerson() ? ' · ยอมรับบนเครื่องของผู้สมัคร ยังไม่ผูกบัญชี' : ''))
                                 ->placeholder('ยังไม่ยืนยัน (รอผู้แข่งเปิดลิงก์ในอีเมล)')
                                 ->color(fn (RaceAthlete $record) => $record->hasConfirmed() ? null : 'warning'),
                             TextEntry::make('run_5k_minutes')->label('วิ่ง 5 กม. ปกติ')->placeholder('ยังไม่กรอก')

@@ -5,6 +5,7 @@ namespace App\Livewire\Race;
 use App\Exceptions\RaceException;
 use App\Livewire\Actions\Logout;
 use App\Models\RaceAthlete;
+use App\Services\Races\RaceConsentService;
 use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
 use App\Support\RaceAthletePhoto;
@@ -127,11 +128,51 @@ class AthleteJoin extends Component
             return ['reason' => 'teammate', 'account' => $account];
         }
 
-        if ($other = $entry->race->athleteEntryFor($user, $entry->id)) {
+        if ($other = $entry->race->athleteEntryFor($user, $entry->id, $entry->category->isTeam())) {
             return ['reason' => 'other_entry', 'account' => $account, 'reference' => $other->reference];
         }
 
         return null;
+    }
+
+    /** เซ็นแล้วบนเครื่องของผู้สมัคร แต่ยังไม่ได้ผูกบัญชีของตัวเอง เปิดลิงก์นี้เพื่อผูกบัญชีอย่างเดียว ไม่ต้องเซ็นซ้ำ */
+    public function alreadySigned(): bool
+    {
+        $a = $this->athlete;
+
+        return $a->user_id === null && $a->hasConfirmed()
+            && (! $a->entry->race->consentEnabled() || $a->hasValidConsent($a->entry));
+    }
+
+    /** ผู้สมัครเปิดลิงก์ของผู้แข่งบนเครื่องตัวเอง: ให้ผู้แข่งเซ็นบนเครื่องนี้ได้เลย ไม่ต้องออกจากบัญชี */
+    public function inPersonUrl(): ?string
+    {
+        $a = $this->athlete;
+
+        return RaceConsentService::canSignInPerson($a->entry, $a, Auth::user())
+            ? route('race.entry', [$a->entry->reference, 'sign' => $a->id]).'#consents'
+            : null;
+    }
+
+    /** ผูกที่นั่งที่เซ็นแล้วบนเครื่องของผู้สมัครกับบัญชีที่เข้าสู่ระบบอยู่ */
+    public function linkAccount(RaceRegistrationService $races): void
+    {
+        $this->error = null;
+
+        if ($this->blocker() || ! $this->alreadySigned()) {
+            return;
+        }
+
+        try {
+            $races->linkAccount($this->athlete, Auth::user());
+        } catch (RaceException $e) {
+            $this->error = $e->getMessage();
+
+            return;
+        }
+
+        session()->flash('race_success', 'ผูกที่นั่งนี้กับบัญชีของคุณแล้ว ใบสมัครและ E-ticket อยู่ในบัญชีของคุณ');
+        $this->redirectRoute('race.entry', $this->athlete->entry->reference);
     }
 
     /** ออกจากบัญชีที่ใช้อยู่ แล้วให้เจ้าของที่นั่งเข้าสู่ระบบหรือสร้างบัญชีบนเครื่องนี้ เสร็จแล้วกลับมาที่ลิงก์นี้ */
@@ -148,7 +189,7 @@ class AthleteJoin extends Component
     {
         $this->error = null;
 
-        if ($this->blocker()) {
+        if ($this->blocker() || $this->alreadySigned()) {
             return;
         }
 

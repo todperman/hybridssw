@@ -80,7 +80,7 @@
                     @if ($myEntry)
                         <a href="{{ $myEntry->url() }}" class="race-cta">@svg('lucide-ticket', 'h-5 w-5') ดูใบสมัครของฉัน</a>
                         @if ($state === 'open')
-                            <a href="{{ route('race.register', $race->slug) }}" class="race-ghost">@svg('lucide-user-plus', 'h-5 w-5') สมัครให้คนอื่น</a>
+                            <a href="{{ route('race.register', $race->slug) }}" class="race-ghost">@svg('lucide-user-plus', 'h-5 w-5') สมัครเพิ่ม</a>
                         @endif
                     @elseif ($state === 'open')
                         <a href="{{ route('race.register', $race->slug) }}" class="race-cta">สมัครแข่ง @svg('lucide-arrow-right', 'h-5 w-5')</a>
@@ -510,7 +510,7 @@
                 </div>
                 <div class="flex flex-wrap gap-3">
                     @if ($state === 'open')
-                        <a href="{{ route('race.register', $race->slug) }}" class="race-cta">{{ $myEntry ? 'สมัครให้คนอื่น' : 'สมัครแข่ง' }} @svg('lucide-arrow-right', 'h-5 w-5')</a>
+                        <a href="{{ route('race.register', $race->slug) }}" class="race-cta">{{ $myEntry ? 'สมัครเพิ่ม' : 'สมัครแข่ง' }} @svg('lucide-arrow-right', 'h-5 w-5')</a>
                     @endif
                     @if ($myEntry)
                         <a href="{{ $myEntry->url() }}" class="race-ghost">ดูใบสมัครของฉัน</a>

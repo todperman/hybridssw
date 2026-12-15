@@ -60,17 +60,27 @@
                             @endif
                         </p>
                     </div>
-                    @if ($this->canSign($a) && $signing !== $a->id)
+                    @php($inPerson = $this->signsInPerson($a))
+                    @if ($this->canSign($a) && ! $inPerson && $signing !== $a->id)
                         <button type="button" wire:click="startSign({{ $a->id }})" class="race-cta shrink-0 !min-h-[42px] !px-4 !text-[14px]">อ่านและเซ็น</button>
                     @endif
                 </div>
 
-                {{-- ส่งลิงก์ให้คนที่ต้องเซ็นเอง --}}
-                @if (! $valid && $payer && $a->user_id !== auth()->id() && $requirement !== \App\Models\RaceConsent::GUARDIAN)
-                    @php($link = $a->claimUrl() ?? $e->url())
+                {{-- คนที่ยังไม่ได้เซ็น: อยู่ด้วยกันเซ็นบนเครื่องนี้เลย หรือส่งลิงก์ให้เปิดบนมือถือของตัวเอง --}}
+                @if (! $valid && $payer && $a->user_id !== auth()->id() && $requirement !== \App\Models\RaceConsent::GUARDIAN && $signing !== $a->id)
+                    @php($link = $a->claimUrl() ?? $a->linkUrl() ?? $e->url())
                     <div class="mt-3.5 rounded-2xl bg-mist/60 p-3.5 sm:ms-[3.375rem]" x-data="{ copied: false, qr: false }">
+                        @if ($inPerson)
+                            <div class="mb-3.5 border-b border-line/80 pb-3.5">
+                                <p class="text-[13.5px] leading-relaxed text-ink">อยู่ด้วยกันตอนนี้? ให้ {{ $a->first_name }} อ่านและเซ็นบนเครื่องนี้เลย ไม่ต้องมีบัญชี ไม่ต้องรอลิงก์</p>
+                                <button type="button" wire:click="startSign({{ $a->id }})"
+                                        class="mt-2.5 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#041c28] px-5 text-[14px] font-semibold text-white transition hover:bg-brand-deep">
+                                    @svg('lucide-smartphone', 'h-4 w-4') ให้ {{ $a->first_name }} เซ็นบนเครื่องนี้
+                                </button>
+                            </div>
+                        @endif
                         <p class="text-[13.5px] leading-relaxed text-ink">
-                            {{ $a->claimUrl() ? 'ส่งลิงก์ให้ '.$a->first_name.' เปิด เข้าสู่ระบบหรือสร้างบัญชี แล้วอ่านและเซ็นแบบของตัวเอง' : 'ให้ '.$a->first_name.' เข้าสู่ระบบแล้วเปิดหน้าใบสมัครนี้เพื่อเซ็นใหม่' }}
+                            {{ $a->claimUrl() || $a->linkUrl() ? 'หรือส่งลิงก์ให้ '.$a->first_name.' เปิดบนมือถือของตัวเอง เข้าสู่ระบบหรือสร้างบัญชี แล้วอ่านและเซ็น' : 'ให้ '.$a->first_name.' เข้าสู่ระบบแล้วเปิดหน้าใบสมัครนี้เพื่อเซ็นใหม่' }}
                             @if ($a->claimUrl() && $a->email)<span class="text-muted">(ส่งไปที่ {{ $a->email }} แล้ว)</span>@endif
                         </p>
                         <div class="mt-2.5 flex gap-2">
@@ -84,13 +94,6 @@
                             <button type="button" @click="qr = ! qr" class="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-white px-4 text-[13.5px] font-semibold text-ink hover:bg-mist">
                                 @svg('lucide-qr-code', 'h-4 w-4') <span x-text="qr ? 'ซ่อน QR' : 'แสดง QR'">แสดง QR</span>
                             </button>
-                            @if ($a->claimUrl())
-                                <button type="button" wire:click="signOnThisDevice({{ $a->id }})"
-                                        wire:confirm="ออกจากบัญชีของคุณ แล้วให้ {{ $a->first_name }} เข้าสู่ระบบหรือสร้างบัญชีของตัวเองบนเครื่องนี้เพื่อเซ็น? เซ็นเสร็จแล้วเข้าสู่ระบบด้วยบัญชีของคุณอีกครั้ง{{ $e->isPending() ? 'เพื่อชำระเงิน' : '' }}"
-                                        class="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-white px-4 text-[13.5px] font-semibold text-ink hover:bg-mist">
-                                    @svg('lucide-smartphone', 'h-4 w-4') ให้ {{ $a->first_name }} เซ็นบนเครื่องนี้
-                                </button>
-                            @endif
                             @if ($a->claimUrl() && $a->email)
                                 <button type="button" wire:click="resendInvite({{ $a->id }})" class="inline-flex min-h-[40px] items-center gap-1.5 px-2 text-[13.5px] font-medium text-brand-deep hover:underline">
                                     @svg('lucide-mail', 'h-4 w-4') ส่งอีเมลอีกครั้ง
@@ -113,6 +116,7 @@
                             'athleteName' => $a->fullName(),
                             'categoryName' => $e->category->name,
                             'form' => $consent,
+                            'inPerson' => $inPerson ? ['first' => $a->first_name, 'owner' => auth()->user()->displayName(), 'email' => $a->email, 'cancel' => null] : null,
                         ])
                         <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                             <button type="button" wire:click="cancelSign" class="btn-ghost">ยกเลิก</button>

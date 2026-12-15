@@ -222,6 +222,40 @@ class RaceNotifier
         $this->notifier->mailTo($notice, $athlete->email, $athlete->fullName(), context: ['race_entry' => $entry->reference, 'athlete' => $athlete->position]);
     }
 
+    /**
+     * 3.2 ผู้แข่งเซ็นเองบนเครื่องของผู้สมัคร: สำเนาถึงอีเมลของผู้แข่ง
+     * ใครไม่ได้เซ็นเองจะรู้และแจ้งทีมงานได้ทันที และได้ลิงก์ผูกใบสมัครกับบัญชีของตัวเอง (ไม่บังคับ)
+     */
+    public function signedInPerson(?RaceAthlete $athlete, RaceConsent $consent): void
+    {
+        if (! $athlete || blank($athlete->email)) {
+            return;
+        }
+
+        $entry = $this->load($athlete->entry);
+        $race = $entry->race;
+        $registrant = $consent->signer?->displayName() ?? $entry->user?->displayName() ?? 'ผู้สมัคร';
+        $link = $athlete->linkUrl();
+
+        $notice = $this->base($entry, 'สำเนาแบบยินยอมที่คุณเซ็น · '.$race->title(),
+            'คุณเซ็นแบบรับทราบความเสี่ยงและยอมรับกติกาของ '.$race->title().' ประเภท '.$entry->category->name
+            .' บนเครื่องของ '.$registrant.' เมื่อ '.ThaiDate::shortTime($consent->signed_at).' เลขที่ '.$consent->reference)
+            ->greet($athlete->first_name)
+            ->details($this->summary($entry, statuses: false) + ['สมัครโดย' => $entry->user?->displayName() ?? $registrant])
+            ->next([
+                'ถ้าคุณไม่ได้เซ็นเอง หรือข้อมูลของคุณไม่ถูกต้อง ตอบกลับอีเมลนี้หรือแจ้งทีมงานทันที',
+                $entry->isPending() ? $registrant.' ชำระเงินแล้ว ใบสมัครจะยืนยันและคุณจะได้อีเมลอีกฉบับ' : null,
+                $link ? 'อยากเห็นใบสมัครและ E-ticket ในบัญชีของตัวเอง กดปุ่มด้านล่าง แล้วเข้าสู่ระบบหรือสร้างบัญชีด้วยอีเมลนี้ ไม่ต้องเซ็นซ้ำ (ไม่บังคับ)' : null,
+                'วันแข่งแสดง QR ใน E-ticket ของ '.($entry->user?->displayName() ?? $registrant).' หรือแจ้งชื่อที่จุดรายงานตัว',
+            ]);
+
+        // หน้าใบสมัครเปิดได้เฉพาะคนในใบ ผู้แข่งที่ยังไม่มีบัญชีได้ลิงก์ผูกบัญชี (ผูกแล้วได้หน้างานแข่งแทน)
+        $notice->action($link ? 'ผูกใบสมัครกับบัญชีของฉัน' : 'ดูรายละเอียดงานแข่ง');
+        $notice->url = $link ?? $race->url();
+
+        $this->notifier->mailTo($notice, $athlete->email, $athlete->fullName(), context: ['race_entry' => $entry->reference, 'athlete' => $athlete->position, 'consent' => $consent->reference]);
+    }
+
     /** 4. ผู้แข่งยืนยันข้อมูลและยอมรับกติกาเองแล้ว: ถึงผู้แข่ง และถึงผู้สมัครพร้อมสถานะทั้งทีม */
     public function athleteAccepted(RaceAthlete $athlete): void
     {

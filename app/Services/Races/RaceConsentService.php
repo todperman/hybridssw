@@ -17,7 +17,9 @@ use Illuminate\Support\Facades\DB;
  * แบบรับทราบความเสี่ยงและยืนยันเข้าร่วมการแข่งขัน
  *
  * กติกาที่ห้ามพัง
- * - ผู้แข่งเซ็นแบบของตัวเองด้วยบัญชีของตัวเอง ประเภทเด็กผู้สมัคร (ผู้ปกครอง) เซ็นแทน
+ * - ผู้แข่งเซ็นแบบของตัวเอง: ด้วยบัญชีของตัวเอง หรือเซ็นเองบนเครื่องของผู้สมัครตอนอยู่ด้วยกัน (ไม่ต้องมีบัญชี)
+ *   เซ็นบนเครื่องผู้สมัคร บันทึกว่าเซ็นบนเครื่องของใคร และส่งสำเนาไปที่อีเมลของผู้แข่ง ใครไม่ได้เซ็นเองจะรู้ทันที
+ * - ประเภทเด็กผู้สมัคร (ผู้ปกครอง) เซ็นแทน
  * - ทุกคนในใบเซ็นครบก่อน จึงชำระได้ (ใบฟรียืนยันทันทีเมื่อเซ็นครบ)
  * - เก็บข้อความทั้งฉบับที่เห็นตอนเซ็น พร้อมลายเซ็น เวลา IP และค่าแฮช แบบที่เซ็นแล้วไม่แก้ ทำได้แค่ยกเลิกแล้วเซ็นใหม่
  */
@@ -41,12 +43,26 @@ class RaceConsentService
             }
 
             $requirement = $athlete->consentRequirement($entry);
-            $allowed = $requirement === RaceConsent::GUARDIAN ? $entry->isOwnedBy($signer) : $athlete->user_id === $signer->id;
+            $inPerson = self::canSignInPerson($entry, $athlete, $signer);
+            $allowed = $requirement === RaceConsent::GUARDIAN ? $entry->isOwnedBy($signer) : ($athlete->user_id === $signer->id || $inPerson);
 
             if (! $allowed) {
                 throw new RaceException($requirement === RaceConsent::GUARDIAN
                     ? 'ผู้ปกครองที่เป็นผู้สมัครเท่านั้นที่เซ็นแทนผู้แข่งเด็กได้'
-                    : 'ผู้แข่งต้องเซ็นแบบของตัวเองด้วยบัญชีของตัวเอง');
+                    : 'ผู้แข่งต้องเซ็นแบบของตัวเองด้วยบัญชีของตัวเอง หรือเซ็นบนเครื่องของผู้สมัคร');
+            }
+
+            if ($inPerson) {
+                // ผู้แข่งยอมรับกติกาเองบนเครื่องนี้ด้วย (ปกติยอมรับตอนเปิดลิงก์ของตัวเอง)
+                if (empty($data['accept_rules'])) {
+                    throw new RaceException('ให้ '.$athlete->first_name.' ติ๊กยอมรับกติกาการแข่งขันด้วย');
+                }
+
+                $athlete->update([
+                    'rules_version' => $entry->race->rules_version,
+                    'accepted_at' => now(),
+                    'accepted_by_user_id' => $signer->id,
+                ]);
             }
 
             return $this->record($entry, $athlete, $data, $signer, $context);
@@ -54,7 +70,24 @@ class RaceConsentService
 
         $this->afterSigned($consent->entry, notifyOwner: ! $consent->entry->isOwnedBy($signer));
 
+        if ($consent->isInPerson()) {
+            $this->notify->signedInPerson($consent->athlete()->first(), $consent);
+        }
+
         return $consent;
+    }
+
+    /**
+     * ผู้สมัครให้ผู้แข่งคนนี้เซ็นเองบนเครื่องของผู้สมัครได้ไหม (อยู่ด้วยกัน ผู้แข่งไม่ต้องมีบัญชี)
+     * ผู้แข่งผู้ใหญ่ที่ยังไม่ได้ผูกบัญชี ประเภทเด็กผู้ปกครองเซ็นแทนอยู่แล้วไม่เข้าข่ายนี้
+     */
+    public static function canSignInPerson(RaceEntry $entry, RaceAthlete $athlete, ?User $user): bool
+    {
+        return $user !== null
+            && $entry->race->consentEnabled()
+            && $entry->isOwnedBy($user)
+            && $athlete->user_id === null
+            && $athlete->consentRequirement($entry) !== RaceConsent::GUARDIAN;
     }
 
     /**
@@ -86,7 +119,8 @@ class RaceConsentService
         $document = RaceConsentForm::document($race, $requirement, $name, $entry->category->name, $guardianName);
         $fields = [
             'version' => (int) $race->consent_version,
-            'method' => RaceConsent::METHOD_ONLINE,
+            // ผู้แข่งเซ็นเองแต่ไม่ได้ใช้บัญชีของตัวเอง = เซ็นบนเครื่องของผู้สมัคร
+            'method' => $athleteSigns && $athlete->user_id !== $signer->id ? RaceConsent::METHOD_IN_PERSON : RaceConsent::METHOD_ONLINE,
             'athlete_signs' => $athleteSigns,
             'guardian_required' => $guardianSigns,
             'athlete_name' => $name,
