@@ -191,4 +191,43 @@ class RaceAdminTest extends TestCase
         $this->assertStringContainsString('089-876-5432', $csv);
         $this->assertSame(3, substr_count(trim($csv), "\n") + 1, 'หัวตาราง + ผู้แข่ง 2 คน');
     }
+
+    #[Test]
+    public function one_command_creates_the_first_race_on_the_server_and_never_a_second_one(): void
+    {
+        Storage::fake('public');
+        $this->travelTo(CarbonImmutable::parse('2026-12-16 10:00'));
+
+        $this->artisan('races:create-first --draft')->expectsOutputToContain('เป็นร่าง')->assertSuccessful();
+
+        $race = Race::sole();
+        $this->assertSame(1, $race->edition);
+        $this->assertSame('hybrid-race-1', $race->slug);
+        $this->assertSame(RaceStatus::Draft, $race->status);
+        $this->assertSame('2027-01-09 07:30', $race->event_starts_at->format('Y-m-d H:i'));
+        $this->assertSame('2027-01-05 23:59', $race->registration_closes_at->format('Y-m-d H:i'));
+        $this->assertSame(300, $race->capacity);
+        $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
+        Storage::disk('public')->assertExists('races/sponsors/srisawan-hospital.png');
+        $this->get('/race')->assertOk()->assertDontSee($race->url(), false);
+
+        // รันซ้ำไม่สร้างงานที่สองและไม่แก้งานเดิม
+        $this->artisan('races:create-first --publish')->expectsOutputToContain('มีงานแข่งอยู่แล้ว')->assertSuccessful();
+        $this->assertSame(1, Race::withTrashed()->count());
+        $this->assertSame(RaceStatus::Draft, $race->fresh()->status);
+    }
+
+    #[Test]
+    public function publishing_from_the_command_opens_the_promo_page_and_registration_at_once(): void
+    {
+        Storage::fake('public');
+        $this->travelTo(CarbonImmutable::parse('2026-12-16 10:00'));
+
+        $this->artisan('races:create-first --publish')->expectsOutputToContain('เผยแพร่แล้ว')->assertSuccessful();
+
+        $race = Race::sole();
+        $this->assertTrue($race->isOpen());
+        $this->get('/race')->assertRedirect($race->url());
+        $this->get($race->url())->assertOk()->assertSee('สนับสนุนโดย')->assertSee('สนามกีฬากลางจังหวัดนครสวรรค์');
+    }
 }
