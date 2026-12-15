@@ -149,13 +149,14 @@ class RaceDefaults
         // เด็กสมัครฟรี แสดงราคาเต็มขีดฆ่าเท่าราคาผู้ใหญ่: เดี่ยว 490 คู่ 780
         $rows = [
             // เจ้าของงานให้เอาคำอธิบายเดี่ยว/คู่ออก (14 ธ.ค. 2569) เหลือแค่ข้อมูลที่จำเป็น เช่น คู่ผสมต้องมีชายหนึ่ง หญิงหนึ่ง
-            ['เดี่ยว ชาย', 1, RaceGenderRule::Male, null, 490, false],
-            ['เดี่ยว หญิง', 1, RaceGenderRule::Female, null, 490, false],
-            ['คู่ ชาย', 2, RaceGenderRule::Male, null, 2 * 390, false],
-            ['คู่ หญิง', 2, RaceGenderRule::Female, null, 2 * 390, false],
-            ['คู่ ผสม', 2, RaceGenderRule::Mixed, 'ชายหนึ่ง หญิงหนึ่ง', 2 * 390, false],
-            ['เดี่ยว เด็ก', 1, RaceGenderRule::Open, 'อายุ '.$youth['min'].'–'.$youth['max'].' ปี น้ำหนักเบา ผู้ปกครองเป็นผู้สมัคร', 0, true, 490],
-            ['คู่ เด็ก', 2, RaceGenderRule::Open, 'อายุ '.$youth['min'].'–'.$youth['max'].' ปี จับคู่ได้ไม่จำกัดเพศ ผู้ปกครองเป็นผู้สมัคร', 0, true, 2 * 390],
+            // ราคาเต็มที่แสดงขีดฆ่า (คอลัมน์สุดท้าย ยอดต่อใบสมัคร): เดี่ยว 800 คู่คนละ 600 เด็กเดี่ยว 500 เด็กคู่คนละ 400 (เจ้าของงาน 15 ธ.ค. 2569)
+            ['เดี่ยว ชาย', 1, RaceGenderRule::Male, null, 490, false, 800],
+            ['เดี่ยว หญิง', 1, RaceGenderRule::Female, null, 490, false, 800],
+            ['คู่ ชาย', 2, RaceGenderRule::Male, null, 2 * 390, false, 2 * 600],
+            ['คู่ หญิง', 2, RaceGenderRule::Female, null, 2 * 390, false, 2 * 600],
+            ['คู่ ผสม', 2, RaceGenderRule::Mixed, 'ชายหนึ่ง หญิงหนึ่ง', 2 * 390, false, 2 * 600],
+            ['เดี่ยว เด็ก', 1, RaceGenderRule::Open, 'อายุ '.$youth['min'].'–'.$youth['max'].' ปี น้ำหนักเบา ผู้ปกครองเป็นผู้สมัคร', 0, true, 500],
+            ['คู่ เด็ก', 2, RaceGenderRule::Open, 'อายุ '.$youth['min'].'–'.$youth['max'].' ปี จับคู่ได้ไม่จำกัดเพศ ผู้ปกครองเป็นผู้สมัคร', 0, true, 2 * 400],
         ];
 
         return collect($rows)->map(fn (array $r, int $i) => [

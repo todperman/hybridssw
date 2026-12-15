@@ -79,9 +79,10 @@ class RaceAdminTest extends TestCase
         $this->assertStringContainsString('{min_age}', $race->rules);
         $this->assertSame(['เดี่ยว ชาย', 'เดี่ยว หญิง', 'คู่ ชาย', 'คู่ หญิง', 'คู่ ผสม', 'เดี่ยว เด็ก', 'คู่ เด็ก'], $race->categories->pluck('name')->all());
         $this->assertSame([1, 1, 2, 2, 2, 1, 2], $race->categories->pluck('team_size')->all());
-        // ยอดต่อใบ: เดี่ยว 490 คู่คนละ 390 (ทีม 780) เด็กฟรี แสดงราคาเต็มเท่าผู้ใหญ่ (เดี่ยว 490 คู่ 780)
+        // ยอดต่อใบ: เดี่ยว 490 คู่คนละ 390 (ทีม 780) เด็กฟรี
+        // ราคาเต็มขีดฆ่า: เดี่ยว 800 คู่คนละ 600 (ทีม 1,200) เด็กเดี่ยว 500 เด็กคู่คนละ 400 (ทีม 800)
         $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
-        $this->assertSame([null, null, null, null, null, '490.00', '780.00'], $race->categories->pluck('list_price')->all());
+        $this->assertSame(['800.00', '800.00', '1200.00', '1200.00', '1200.00', '500.00', '800.00'], $race->categories->pluck('list_price')->all());
         // รางวัลตามรุ่นทุกประเภท รวมเด็ก ไม่แยกกลุ่มอายุ
         $this->assertSame([true, true, true, true, true, true, true], $race->categories->pluck('awards_prizes')->all());
         $this->assertSame([false, false, false, false, false, false, false], $race->categories->pluck('age_grouped')->all());
@@ -259,5 +260,25 @@ class RaceAdminTest extends TestCase
         $this->assertSame([null, null, null, null, null, '590.00', '980.00'], $race->categories->pluck('list_price')->all());
         $this->assertSame('ราคาคู่คิดคนละ 490 บาท ชำระรวมทั้งทีม', $race->faqs[0]['a']);
         $this->assertSame('490.00', $this->category($nextYear, 'เดี่ยว ชาย')->price, 'แตะเฉพาะครั้งที่ 1');
+    }
+
+    #[Test]
+    public function deploying_adds_the_struck_through_full_prices_to_the_live_first_race_without_touching_admin_edits(): void
+    {
+        // งานบนเซิร์ฟเวอร์จริง: ผู้ใหญ่ยังไม่มีราคาเต็ม เด็กราคาเต็มตามผู้ใหญ่เดิม 490 / 780
+        $race = $this->makeRace();
+        $old = ['เดี่ยว ชาย' => null, 'เดี่ยว หญิง' => null, 'คู่ ชาย' => null, 'คู่ หญิง' => 999, 'คู่ ผสม' => null, 'เดี่ยว เด็ก' => 490, 'คู่ เด็ก' => 780];
+        foreach ($old as $name => $list) {
+            $this->category($race, $name)->update(['list_price' => $list]);
+        }
+        $nextYear = $this->makeRace(['edition' => 2, 'slug' => 'hybrid-race-2']);
+        $this->category($nextYear, 'เดี่ยว ชาย')->update(['list_price' => null]);
+
+        (require database_path('migrations/2026_12_16_120000_race_one_full_prices.php'))->up();
+
+        $race->refresh()->load('categories');
+        $this->assertSame(['800.00', '800.00', '1200.00', '999.00', '1200.00', '500.00', '800.00'], $race->categories->pluck('list_price')->all(), 'คู่ หญิง ที่แอดมินแก้ไว้ไม่ถูกทับ');
+        $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all(), 'ราคาที่ชำระจริงไม่เปลี่ยน');
+        $this->assertNull($this->category($nextYear, 'เดี่ยว ชาย')->list_price, 'แตะเฉพาะครั้งที่ 1');
     }
 }

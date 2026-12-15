@@ -91,7 +91,7 @@
                 </div>
                 @if ($state === 'open' && $fromPrice !== null)
                     <p class="mt-4 text-[13.5px] text-white/65">
-                        ค่าสมัครเริ่ม ฿{{ number_format($fromPrice) }}{{ $freeLabel ? ' · '.$freeLabel : '' }}
+                        ค่าสมัครเริ่ม @if ($fromWas)<span class="line-through decoration-white/50">฿{{ number_format($fromWas) }}</span> @endif<span class="font-semibold text-white">฿{{ number_format($fromPrice) }}</span>{{ $freeLabel ? ' · '.$freeLabel : '' }}
                         @if ($race->registration_closes_at) · ปิดรับสมัคร {{ \App\Support\ThaiDate::shortTime($race->registration_closes_at) }} @endif
                     </p>
                 @endif
@@ -527,7 +527,7 @@
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-[12px] text-muted">ค่าสมัครเริ่ม</p>
-                    <p class="font-display text-[20px] font-extrabold leading-tight text-ink">฿{{ number_format((float) $fromPrice) }}@if ($freeLabel)<span class="ms-1.5 font-sans text-[12.5px] font-semibold text-emerald-700">{{ $freeLabel }}</span>@endif</p>
+                    <p class="font-display text-[20px] font-extrabold leading-tight text-ink">@if ($fromWas)<span class="me-1.5 font-sans text-[14px] font-semibold text-muted line-through">฿{{ number_format($fromWas) }}</span>@endif฿{{ number_format((float) $fromPrice) }}@if ($freeLabel)<span class="ms-1.5 font-sans text-[12.5px] font-semibold text-emerald-700">{{ $freeLabel }}</span>@endif</p>
                 </div>
                 <a href="{{ route('race.register', $race->slug) }}" class="race-cta !min-h-[46px] !px-6 !text-[15px]">สมัครแข่ง</a>
             </div>

@@ -410,6 +410,9 @@ class RaceRegistrationService
             $e->update(['status' => RaceEntryStatus::Cancelled, 'cancelled_at' => now(), 'cancel_reason' => 'ผู้สมัครยกเลิกก่อนชำระ']);
             AuditLog::record('race_entry.withdrawn', $e, ['status' => RaceEntryStatus::PendingPayment->value], ['status' => RaceEntryStatus::Cancelled->value], 'ผู้สมัครยกเลิกก่อนชำระ', $user);
         });
+
+        // อีเมลยืนยันการยกเลิกถึงผู้สมัครและผู้แข่งที่มีบัญชี พร้อมสำเนาผู้ดูแล เหมือนทุกขั้นตอนของการสมัคร
+        $this->notify->cancelled($entry->fresh(['race', 'category', 'athletes', 'user']), 'ผู้สมัครยกเลิกก่อนชำระ');
     }
 
     /** ปิดใบที่หมดเวลาชำระ คืนที่ให้คนอื่น */

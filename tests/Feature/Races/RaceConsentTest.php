@@ -10,6 +10,7 @@ use App\Livewire\Race\Registration;
 use App\Models\AuditLog;
 use App\Models\RaceConsent;
 use App\Models\RaceEntry;
+use App\Notifications\RaceNotice;
 use App\Rules\SignatureImage;
 use App\Services\Races\RaceConsentService;
 use App\Services\Races\RaceRegistrationService;
@@ -249,6 +250,8 @@ class RaceConsentTest extends TestCase
 
         $withdrawn = $entries[0]->fresh();
         $this->assertSame(RaceEntryStatus::Cancelled, $withdrawn->status);
+        // ยกเลิกเองก็ได้อีเมลยืนยัน เหมือนทุกขั้นตอนของการสมัคร
+        Notification::assertSentTo($coach, RaceNotice::class, fn ($n) => $n->title === 'ยกเลิกใบสมัคร' && ($n->details['เหตุผล'] ?? null) === 'ผู้สมัครยกเลิกก่อนชำระ');
         $this->assertSame('ผู้สมัครยกเลิกก่อนชำระ', $withdrawn->cancel_reason);
         $this->assertTrue(AuditLog::where('action', 'race_entry.withdrawn')->exists());
 

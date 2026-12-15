@@ -40,6 +40,11 @@ class RacePageController extends Controller
             'myEntry' => Auth::user() ? $race->activeEntryFor(Auth::user()) : null,
             // ราคาเริ่มต้นต่อคน ไม่นับประเภทฟรี แล้วบอกแยกว่ามีประเภทฟรี เช่น เด็กฟรี
             'fromPrice' => $cards->filter(fn ($c) => $c['price']['price'] > 0)->min(fn ($c) => $c['category']->perPerson($c['price']['price'])),
+            // ราคาเต็มขีดฆ่าของประเภทที่ราคาเริ่มต้นต่ำสุด (เช่น คู่ ฿600 เหลือ ฿390)
+            'fromWas' => $cards->filter(fn ($c) => $c['price']['price'] > 0)
+                ->sortBy(fn ($c) => $c['category']->perPerson($c['price']['price']))
+                ->map(fn ($c) => $c['price']['was'] ? $c['category']->perPerson($c['price']['was']) : null)
+                ->first(),
             'freeLabel' => $this->freeLabel($cards),
             // จำนวนรับรวมและที่เหลือไม่แสดงหน้าเว็บ (เจ้าของงานให้ซ่อนไว้หลังบ้าน 15 ธ.ค. 2569) ประเภทที่เต็มขึ้นว่า "เต็มแล้ว"
         ]);
