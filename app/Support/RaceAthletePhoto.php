@@ -77,7 +77,7 @@ class RaceAthletePhoto
 
     public static function url(?string $path): ?string
     {
-        return filled($path) ? Storage::disk(self::DISK)->url($path) : null;
+        return PublicMedia::url($path);
     }
 
     public static function delete(?string $path): void

@@ -61,12 +61,12 @@ class RaceRegistrationTest extends TestCase
             ->assertSee('Srisawan Hybrid Race ครั้งที่ 1')
             ->assertSee('เดี่ยว ชาย')
             ->assertSee('คู่ ผสม')
-            // เดี่ยว 490 ต่อคน คู่คนละ 390 ทีมชำระรวม 780 เด็กฟรีแสดงราคาเต็มขีดฆ่า
+            // เดี่ยว 590 ต่อคน คู่คนละ 490 ทีมชำระรวม 980 เด็กฟรีแสดงราคาเต็มขีดฆ่า
+            ->assertSee('฿590')
             ->assertSee('฿490')
-            ->assertSee('฿390')
             ->assertSee('ต่อคน')
-            ->assertSee('ทีม 2 คน ชำระรวม ฿780')
-            ->assertSee('ค่าสมัครเริ่ม ฿390 · เด็กฟรี')
+            ->assertSee('ทีม 2 คน ชำระรวม ฿980')
+            ->assertSee('ค่าสมัครเริ่ม ฿490 · เด็กฟรี')
             ->assertSee('เดี่ยว เด็ก')
             ->assertSee('อายุ 10–15 ปี')
             ->assertSee('ฟรี')
@@ -155,7 +155,7 @@ class RaceRegistrationTest extends TestCase
             ->call('toConfirm')
             ->assertHasNoErrors()
             ->assertSet('step', 3)
-            ->assertSee('490.00')
+            ->assertSee('590.00')
             ->call('submit')
             ->assertHasErrors(['acceptRules', 'acceptWaiver'])
             ->set('acceptRules', true)->set('acceptWaiver', true)
@@ -165,7 +165,7 @@ class RaceRegistrationTest extends TestCase
         $page->assertRedirect(route('race.entry', $entry->reference));
 
         $this->assertSame(RaceEntryStatus::PendingPayment, $entry->status);
-        $this->assertSame('490.00', $entry->amount);
+        $this->assertSame('590.00', $entry->amount);
         $this->assertNull($entry->price_tier);
         $this->assertTrue($entry->registrantRaces());
         $this->assertTrue($entry->hold_expires_at->eq(now()->addMinutes(30)));
@@ -194,7 +194,7 @@ class RaceRegistrationTest extends TestCase
         $this->assertRaceError('กรอกชื่อและนามสกุลของผู้แข่งคนที่ 2', fn () => $attempt(['gender' => 'female', 'first_name' => ' ']));
 
         $entry = $attempt(['gender' => 'female', 'email' => 'partner@example.test']);
-        $this->assertSame('780.00', $entry->amount, 'ประเภทคู่คนละ 390 ทีมชำระรวมสองเท่า');
+        $this->assertSame('980.00', $entry->amount, 'ประเภทคู่คนละ 490 ทีมชำระรวมสองเท่า');
         $this->assertSame('สมชาย ใจดี & สมหญิง รักดี', $entry->athleteNames());
         $this->assertNotNull($entry->partner()->claim_token);
         $this->assertNull($entry->partner()->user_id);
@@ -234,12 +234,12 @@ class RaceRegistrationTest extends TestCase
         $category->update(['price_tiers' => [['label' => 'Early Bird', 'price' => 1000, 'until' => '2026-12-31 23:59', 'quota' => 1]]]);
 
         $this->assertSame('1000.00', $this->enter($category)->amount);
-        $this->assertSame('490.00', $this->enter($category)->amount, 'โควตาครบแล้ว กลับไปราคาปกติ');
+        $this->assertSame('590.00', $this->enter($category)->amount, 'โควตาครบแล้ว กลับไปราคาปกติ');
 
         $other = $this->category($race, 'เดี่ยว หญิง');
         $other->update(['price_tiers' => [['label' => 'Early Bird', 'price' => 1000, 'until' => '2026-12-31 23:59', 'quota' => null]]]);
         $this->travelTo(CarbonImmutable::parse('2027-01-01 00:00'));
-        $this->assertSame('490.00', $this->enter($other)->amount, 'หมดเวลา Early Bird แล้ว');
+        $this->assertSame('590.00', $this->enter($other)->amount, 'หมดเวลา Early Bird แล้ว');
     }
 
     #[Test]
@@ -251,7 +251,7 @@ class RaceRegistrationTest extends TestCase
         RaceCoupon::create(['code' => 'CREW', 'name' => 'ทีมงาน', 'type' => 'percent', 'value' => 100, 'is_active' => true, 'category_ids' => [$category->id]]);
 
         $entry = $this->enter($category, coupon: 'GYM200');
-        $this->assertSame('290.00', $entry->amount);
+        $this->assertSame('390.00', $entry->amount, '590 ลดคูปอง 200');
         $this->assertSame('200.00', $entry->discount_amount);
 
         $this->assertRaceError('ใช้กับประเภท', fn () => $this->enter($this->category($race, 'เดี่ยว หญิง'), coupon: 'crew'));
@@ -339,7 +339,7 @@ class RaceRegistrationTest extends TestCase
         $this->assertRaceError('ยังไม่ได้ชำระ', fn () => $this->enter($men, $user));
 
         // ชำระแล้ว ผู้แข่งได้ลิงก์ยืนยันทางอีเมล และผู้สมัครสมัครให้ตัวเองต่อได้
-        app(RacePaymentService::class)->recordSuccess($friend, Payment::PROVIDER_MANUAL, '490', null, $this->makeAdmin($this->makeGym()));
+        app(RacePaymentService::class)->recordSuccess($friend, Payment::PROVIDER_MANUAL, '590', null, $this->makeAdmin($this->makeGym()));
         Notification::assertSentOnDemand(RaceNotice::class, fn ($n, $c, $notifiable) => $notifiable->routes['mail'] === 'ton@example.test');
 
         $mine = $this->enter($men, $user);
@@ -372,14 +372,14 @@ class RaceRegistrationTest extends TestCase
             ->call('toConfirm')
             ->assertSet('step', 3)
             ->assertSee('สมหญิง รักดี')
-            ->assertSee('ทีม 2 คน (คนละ ฿390)')
-            ->assertSee('780.00')
+            ->assertSee('ทีม 2 คน (คนละ ฿490)')
+            ->assertSee('980.00')
             ->set('acceptRules', true)->set('acceptWaiver', true)
             ->call('submit');
 
         $entry = RaceEntry::firstOrFail();
         $this->assertSame('สมชาย ใจดี & สมหญิง รักดี', $entry->athleteNames());
-        $this->assertSame('780.00', $entry->amount);
+        $this->assertSame('980.00', $entry->amount);
 
         Livewire::actingAs($user)->test(EntryPage::class, ['reference' => $entry->reference])
             ->assertSee('รายชื่อผู้แข่ง (2 คน)')
@@ -550,7 +550,7 @@ class RaceRegistrationTest extends TestCase
 
         $race->update(['hero_image' => 'races/hero.jpg', 'gallery' => ['races/g1.jpg']]);
         $this->assertCount(1, $race->heroSlides());
-        $this->assertSame('/storage/races/g1.jpg', $race->featurePhoto(0, 'farmers')['src']);
+        $this->assertSame('/media/races/g1.jpg', $race->featurePhoto(0, 'farmers')['src']);
         $this->assertStringContainsString('lunge-1448.webp', $race->featurePhoto(1, 'lunge')['src']);
         $this->assertFalse($race->usesIllustrations());
     }
@@ -569,7 +569,7 @@ class RaceRegistrationTest extends TestCase
         $this->service()->updateAthlete($mate, $mateData(['first_name' => 'สมศรี']), $user);
         $this->assertSame(0, $mate->fresh()->name_changes);
 
-        app(RacePaymentService::class)->recordSuccess($entry, Payment::PROVIDER_MANUAL, '780', null, $this->makeAdmin($this->makeGym()));
+        app(RacePaymentService::class)->recordSuccess($entry, Payment::PROVIDER_MANUAL, '980', null, $this->makeAdmin($this->makeGym()));
 
         // หลังชำระ: เปลี่ยนชื่อได้ 1 ครั้ง แก้ข้อมูลอื่นได้ตามปกติ
         $this->service()->updateAthlete($mate->fresh(), $mateData(['first_name' => 'สมใจ']), $user);
@@ -673,14 +673,14 @@ class RaceRegistrationTest extends TestCase
         // 2. ส่งใบสมัครคู่ รอชำระ: บอกยอดทั้งทีม เวลาที่ต้องชำระ และขั้นตอนอยู่ที่ "ชำระเงิน"
         $entry = $this->enter($this->category($race, 'คู่ ผสม'), $user, ['gender' => 'female', 'email' => 'mate@example.test']);
         Notification::assertSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'ได้รับใบสมัครแล้ว รอชำระเงิน'
-            && $n->actionLabel === 'ชำระเงิน ฿780.00'
+            && $n->actionLabel === 'ชำระเงิน ฿980.00'
             && isset($n->details['ชำระภายใน'])
             && $n->progress[1]['state'] === 'now');
         $adminGot('ได้รับใบสมัครแล้ว รอชำระเงิน');
         Notification::assertNotSentTo($user, RaceNotice::class, fn (RaceNotice $n) => $n->title === 'ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
 
         // 3. ชำระแล้ว: ยืนยันถึงผู้สมัคร ลิงก์ยืนยันถึงคู่ สำเนาผู้ดูแลของลิงก์ชี้ไปหลังบ้าน ไม่มีลิงก์ส่วนตัวของคู่
-        app(RacePaymentService::class)->recordSuccess($entry, Payment::PROVIDER_MANUAL, '780', null, $this->makeAdmin($this->makeGym()));
+        app(RacePaymentService::class)->recordSuccess($entry, Payment::PROVIDER_MANUAL, '980', null, $this->makeAdmin($this->makeGym()));
         $seat = $entry->fresh('athletes')->athletes->firstWhere('position', 2);
         $sentTo($user, 'ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');
         $adminGot('ชำระเงินสำเร็จ ยืนยันการสมัครแล้ว');

@@ -4,13 +4,13 @@ namespace App\Models;
 
 use App\Enums\RaceEntryStatus;
 use App\Enums\RaceStatus;
+use App\Support\PublicMedia;
 use App\Support\RaceDefaults;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -332,7 +332,7 @@ class Race extends Model
 
     public static function imageUrl(?string $path): ?string
     {
-        return blank($path) ? null : '/storage/'.ltrim($path, '/');
+        return PublicMedia::url($path);
     }
 
     /** @return array<int, array{key: string, name: string, thai: string, spec: string, icon: string}> */
@@ -437,7 +437,7 @@ class Race extends Model
     public function stationImageUrl(array $station): ?string
     {
         if (filled($station['image'] ?? null)) {
-            return Storage::disk('public')->url($station['image']);
+            return PublicMedia::url($station['image']);
         }
 
         $bundled = 'images/race/stations/'.($station['key'] ?? '').'.jpg';

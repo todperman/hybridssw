@@ -197,6 +197,15 @@ try {
         Write-Step 'อัปเดตฐานข้อมูล'
         Invoke-Artisan @('migrate', '--force')
 
+        # รูปที่อัปโหลดเปิดที่ /media (ไม่ใช่ /storage ที่ web.config ซ่อนไว้) ลิงก์นี้ให้ IIS ส่งรูปได้ตรง
+        # ไม่มีก็ยังแสดงได้ (Laravel ส่งให้แทน) จึงไม่หยุด deploy ถ้าสร้างไม่สำเร็จ
+        if (-not (Test-Path 'public\media')) {
+            Write-Step 'สร้างลิงก์ public\media สำหรับรูปที่อัปโหลด'
+            & $Php 'artisan' 'storage:link'
+            if (Test-Path 'public\media') { Write-Ok 'สร้างลิงก์แล้ว' }
+            else { Write-Host '    สร้างลิงก์ไม่สำเร็จ รูปยังแสดงได้แต่ช้ากว่า ลองรัน php artisan storage:link ใน PowerShell แบบ Run as administrator' -ForegroundColor Yellow }
+        }
+
         Write-Step 'รวบ cache ใหม่'
         Invoke-Artisan @('filament:assets')
         Invoke-Artisan @('optimize:clear')

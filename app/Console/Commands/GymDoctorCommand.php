@@ -358,9 +358,10 @@ class GymDoctorCommand extends Command
     /** งานแข่ง: เตือนอย่างเดียว ไม่ทำให้ระบบจองยิม "ไม่ผ่าน" */
     protected function checkRace(): void
     {
-        is_dir(public_path('storage'))
-            ? $this->ok('มี public/storage รูปที่อัปโหลดแสดงบนเว็บได้')
-            : $this->caution('ยังไม่มี public/storage รูปที่อัปโหลด (รูปผู้แข่ง โลโก้ผู้สนับสนุน รูปสถานี) จะไม่แสดง', 'php artisan storage:link');
+        // รูปที่อัปโหลดเปิดที่ /media ไม่มีลิงก์ก็ยังแสดงได้ (ระบบส่งไฟล์ผ่าน PHP แทน) แค่ช้ากว่า
+        is_dir(public_path('media'))
+            ? $this->ok('มี public/media เว็บเซิร์ฟเวอร์ส่งรูปที่อัปโหลด (รูปผู้แข่ง โลโก้ผู้สนับสนุน รูปสถานี) ได้ตรง')
+            : $this->caution('ยังไม่มีลิงก์ public/media รูปที่อัปโหลดยังแสดงได้แต่ส่งผ่าน PHP ช้ากว่า', 'php artisan storage:link');
 
         function_exists('imagecreatefromstring')
             ? $this->ok('PHP มี GD ผู้แข่งอัปโหลดรูปโปรไฟล์ได้')

@@ -79,9 +79,9 @@ class RaceAdminTest extends TestCase
         $this->assertStringContainsString('{min_age}', $race->rules);
         $this->assertSame(['เดี่ยว ชาย', 'เดี่ยว หญิง', 'คู่ ชาย', 'คู่ หญิง', 'คู่ ผสม', 'เดี่ยว เด็ก', 'คู่ เด็ก'], $race->categories->pluck('name')->all());
         $this->assertSame([1, 1, 2, 2, 2, 1, 2], $race->categories->pluck('team_size')->all());
-        // ยอดต่อใบ: เดี่ยว 490 คู่คนละ 390 (ทีม 780) เด็กฟรี แสดงราคาเต็ม 390 ต่อคน
-        $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
-        $this->assertSame([null, null, null, null, null, '390.00', '780.00'], $race->categories->pluck('list_price')->all());
+        // ยอดต่อใบ: เดี่ยว 590 คู่คนละ 490 (ทีม 980) เด็กฟรี แสดงราคาเต็มเท่าผู้ใหญ่ (เดี่ยว 590 คู่ 980)
+        $this->assertSame(['590.00', '590.00', '980.00', '980.00', '980.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
+        $this->assertSame([null, null, null, null, null, '590.00', '980.00'], $race->categories->pluck('list_price')->all());
         $this->assertSame([true, true, true, true, true, false, false], $race->categories->pluck('awards_prizes')->all());
         $this->assertSame([1 => 2000.0, 2 => 1500.0, 3 => 1000.0], $race->prizeList());
         $this->assertSame(300, $race->capacity);
@@ -151,7 +151,7 @@ class RaceAdminTest extends TestCase
         $this->actingAs($admin);
 
         Livewire::test(ViewRaceEntry::class, ['record' => $entry->id])
-            ->callAction('recordPayment', ['amount' => '490', 'note' => 'สลิป'])
+            ->callAction('recordPayment', ['amount' => '590', 'note' => 'สลิป'])
             ->assertHasNoActionErrors()
             ->assertNotified('ยืนยันใบสมัครแล้ว');
 
@@ -207,7 +207,7 @@ class RaceAdminTest extends TestCase
         $this->assertSame('2027-01-09 07:30', $race->event_starts_at->format('Y-m-d H:i'));
         $this->assertSame('2027-01-05 23:59', $race->registration_closes_at->format('Y-m-d H:i'));
         $this->assertSame(300, $race->capacity);
-        $this->assertSame(['490.00', '490.00', '780.00', '780.00', '780.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
+        $this->assertSame(['590.00', '590.00', '980.00', '980.00', '980.00', '0.00', '0.00'], $race->categories->pluck('price')->all());
         Storage::disk('public')->assertExists('races/sponsors/srisawan-hospital.png');
         $this->get('/race')->assertOk()->assertDontSee($race->url(), false);
 
@@ -228,6 +228,31 @@ class RaceAdminTest extends TestCase
         $race = Race::sole();
         $this->assertTrue($race->isOpen());
         $this->get('/race')->assertRedirect($race->url());
-        $this->get($race->url())->assertOk()->assertSee('สนับสนุนโดย')->assertSee('สนามกีฬากลางจังหวัดนครสวรรค์');
+        $this->get($race->url())->assertOk()->assertSee('สนับสนุนโดย')->assertSee('สนามกีฬากลางจังหวัดนครสวรรค์')
+            ->assertSee('src="/media/races/sponsors/srisawan-hospital.png"', false);
+
+        // โลโก้เปิดได้จริงแม้เซิร์ฟเวอร์ยังไม่มีลิงก์ public/media (เซิร์ฟเวอร์จริงบล็อก /storage ทั้งหมด)
+        $this->get('/media/races/sponsors/srisawan-hospital.png')->assertOk()->assertHeader('Content-Type', 'image/png');
+    }
+
+    #[Test]
+    public function deploying_moves_the_live_first_race_to_the_new_prices_without_touching_admin_edits_or_entries(): void
+    {
+        // งานบนเซิร์ฟเวอร์จริงถูกสร้างด้วยราคาเดิม: เดี่ยว 490 คู่ 780 (คนละ 390) เด็กราคาเต็ม 390 / 780
+        $race = $this->makeRace(['faqs' => [['q' => 'ประเภทคู่', 'a' => 'ราคาคู่คิดคนละ 390 บาท ชำระรวมทั้งทีม']]]);
+        $old = ['เดี่ยว ชาย' => [490, null], 'เดี่ยว หญิง' => [490, null], 'คู่ ชาย' => [780, null], 'คู่ หญิง' => [450, null], 'คู่ ผสม' => [780, null], 'เดี่ยว เด็ก' => [0, 390], 'คู่ เด็ก' => [0, 780]];
+        foreach ($old as $name => [$price, $list]) {
+            $this->category($race, $name)->update(['price' => $price, 'list_price' => $list]);
+        }
+        $nextYear = $this->makeRace(['edition' => 2, 'slug' => 'hybrid-race-2']);
+        $this->category($nextYear, 'เดี่ยว ชาย')->update(['price' => 490]);
+
+        (require database_path('migrations/2026_12_15_140000_race_one_new_prices.php'))->up();
+
+        $race->refresh()->load('categories');
+        $this->assertSame(['590.00', '590.00', '980.00', '450.00', '980.00', '0.00', '0.00'], $race->categories->pluck('price')->all(), 'คู่ หญิง ที่แอดมินแก้เป็น 450 ไว้ไม่ถูกทับ');
+        $this->assertSame([null, null, null, null, null, '590.00', '980.00'], $race->categories->pluck('list_price')->all());
+        $this->assertSame('ราคาคู่คิดคนละ 490 บาท ชำระรวมทั้งทีม', $race->faqs[0]['a']);
+        $this->assertSame('490.00', $this->category($nextYear, 'เดี่ยว ชาย')->price, 'แตะเฉพาะครั้งที่ 1');
     }
 }

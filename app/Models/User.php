@@ -3,8 +3,11 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Rules\ThaiPhone;
+use App\Support\PublicMedia;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -56,10 +59,10 @@ class User extends Authenticatable implements FilamentUser
      * เก็บเบอร์เป็นตัวเลขล้วนเสมอ ไม่ว่าจะกรอกจากหน้าไหน
      * การค้นหาเพื่อนด้วยเบอร์โทรเทียบแบบตรงทุกตัว ถ้ามีขีดหรือช่องว่างปนจะหาไม่เจอ
      */
-    protected function phone(): \Illuminate\Database\Eloquent\Casts\Attribute
+    protected function phone(): Attribute
     {
-        return \Illuminate\Database\Eloquent\Casts\Attribute::set(
-            fn ($value) => blank($value) ? null : \App\Rules\ThaiPhone::digits($value),
+        return Attribute::set(
+            fn ($value) => blank($value) ? null : ThaiPhone::digits($value),
         );
     }
 
@@ -110,9 +113,7 @@ class User extends Authenticatable implements FilamentUser
 
     public function avatarUrl(): ?string
     {
-        return $this->avatar_path
-            ? '/storage/'.ltrim($this->avatar_path, '/')
-            : null;
+        return PublicMedia::url($this->avatar_path);
     }
 
     public function canAccessPanel(Panel $panel): bool

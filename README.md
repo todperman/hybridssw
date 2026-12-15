@@ -202,7 +202,7 @@ npm install
 
 php artisan key:generate
 php artisan migrate --seed          # DatabaseSeeder = ข้อมูลตัวอย่างสำหรับทดลอง
-php artisan storage:link            # ให้รูปโปรไฟล์ใน storage เปิดผ่านเว็บได้
+php artisan storage:link            # ลิงก์ public/media ให้รูปที่อัปโหลดเปิดผ่านเว็บได้ตรง
 php artisan filament:assets
 
 npm run build                       # หรือ npm run dev ระหว่างพัฒนา
@@ -325,8 +325,9 @@ IIS ไม่อ่าน `.htaccess` ใช้ `public/web.config` ที่ม
 - ตั้ง `cgi.fix_pathinfo=1` และ `fastcgi.impersonate=1`
 - Physical path ของ site ต้องชี้ที่ `public\` เท่านั้น
 - ให้สิทธิ์ Modify แก่ `IIS AppPool\<ชื่อ pool>` บน `storage\` และ `bootstrap\cache\`
-- `php artisan storage:link` ต้องรันจาก PowerShell ที่เปิดแบบ Run as administrator
-  เพราะการสร้าง symlink บน Windows ต้องใช้สิทธิ์ผู้ดูแล
+- รูปที่อัปโหลดเปิดที่ `/media/...` ไม่ใช่ `/storage/...` เพราะ `web.config` ซ่อนทุก URL ที่มีส่วน `storage`
+  (กันไฟล์ลับหลุดถ้า root ถูกตั้งผิด) `deploy.ps1` สร้างลิงก์ `public\media` ด้วย `php artisan storage:link` ให้เอง
+  ถ้าสร้างไม่สำเร็จ รูปยังแสดงได้ เพราะ Laravel ส่งไฟล์ให้แทน (`PublicMediaController`) แค่ช้ากว่า
 - แทน cron ให้ใช้ Task Scheduler รัน `php artisan schedule:run` ทุก 1 นาที
 - แทน supervisor ให้ทำ queue worker เป็น Windows Service ด้วย NSSM
 
@@ -672,11 +673,11 @@ cd public/img/stations && for f in *.svg; do magick -background none -density 60
 ไฟล์เดิมถูกลบทิ้งทุกครั้งที่เปลี่ยนรูป ผ่าน `App\Services\AvatarService`
 ไม่งั้นไฟล์ขยะจะค้างสะสม
 
-**`User::avatarUrl()` คืน path แบบสัมพัทธ์ (`/storage/...`) ตั้งใจไม่ใช้ `Storage::url()`**
+**`User::avatarUrl()` คืน path แบบสัมพัทธ์ (`/media/...` ผ่าน `App\Support\PublicMedia`) ตั้งใจไม่ใช้ `Storage::url()`**
 เพราะเมธอดนั้นเติม `APP_URL` ไว้ข้างหน้า ถ้า `APP_URL` ตั้งไม่ตรงกับที่เปิดใช้จริง
 (เช่นคนละพอร์ต) รูปจะแตกทั้งระบบ ส่วน `<img src>` ไม่จำเป็นต้องเป็น URL เต็มอยู่แล้ว
 
-ต้องรัน `php artisan storage:link` หนึ่งครั้งหลัง clone
+รัน `php artisan storage:link` หนึ่งครั้งหลัง clone (สร้าง `public/media`) ไม่รันก็ยังเห็นรูป แต่ส่งผ่าน PHP
 
 ## ความเป็นส่วนตัว
 
@@ -868,7 +869,7 @@ cd public/img/stations && for f in *.svg; do magick -background none -density 60
   เด็กไม่ต้องมีบัญชี อีเมล/เบอร์ของเด็กไม่บังคับ และไม่มีลิงก์ยืนยัน น้ำหนักตั้งแยกต่อประเภท
 - **ราคาเก็บต่อใบสมัคร แสดงต่อคน** เดี่ยวคือต่อคน คู่เก็บยอดรวมทั้งทีม หน้าเว็บแสดง "ต่อคน" และ "ทีม 2 คน ชำระรวม"
   (`RaceCategory::perPerson()`) ขั้นราคา Early Bird (ตามวันหรือโควตา) ช่วงอายุ และน้ำหนักต่อสถานี ตั้งต่อประเภทในหลังบ้าน
-- **ประเภทฟรีแสดงราคาเต็มขีดฆ่า** ตั้ง `race_categories.list_price` แล้วราคา 0 หน้าเว็บขึ้น ~~฿390~~ ฟรี ใบ 0 บาทยืนยันทันที
+- **ประเภทฟรีแสดงราคาเต็มขีดฆ่า** ตั้ง `race_categories.list_price` แล้วราคา 0 หน้าเว็บขึ้น ~~฿590~~ ฟรี ใบ 0 บาทยืนยันทันที
 - **จำนวนรับรวมทั้งงาน** `races.capacity` (ครั้งที่ 1 = 300) หนึ่งใบสมัครนับ 1 ที่ ทีมคู่ก็ 1 ที่ ประเภทเด็กนับรวมด้วย
   จำกัดรายประเภทเพิ่มได้ที่ `race_categories.capacity` (ว่าง = ไม่จำกัดแยก) ตอนสมัครล็อกแถวงานก่อนแล้วค่อยล็อกประเภท
 - **ปิดรับสมัคร** ปิดอัตโนมัติตาม `registration_closes_at` หรือเปิดสวิตช์ "ปิดรับสมัครทันที" (`races.registration_paused`) ในหลังบ้าน
@@ -906,7 +907,7 @@ cd public/img/stations && for f in *.svg; do magick -background none -density 60
    (หรือสร้างเองที่หลังบ้าน → งานแข่ง → สร้าง แล้วใส่วันแข่งและวันรับสมัครเอง)
 3. หลังบ้าน → ตั้งค่าระบบ → อีเมลแจ้งเตือน: ตั้ง SMTP และอีเมลผู้ดูแลที่รับสำเนา แล้วกด "ส่งเมลทดสอบ"
 4. การรับเงินใช้ตัวเลือกเดียวกับยิม ถ้ายังไม่มีบัญชี Omise ของยิมเอง ให้ใช้แบบทีมงานบันทึกเองไปก่อน
-5. `php artisan gym:doctor` หมวด "งานแข่ง" ตรวจ `public/storage` (ไม่มีให้รัน `php artisan storage:link`) GD สำหรับรูปโปรไฟล์
+5. `php artisan gym:doctor` หมวด "งานแข่ง" ตรวจลิงก์ `public/media` (ไม่มีรูปยังขึ้น แต่ส่งผ่าน PHP สร้างด้วย `php artisan storage:link`) GD สำหรับรูปโปรไฟล์
    สถานะงาน จำนวนที่รับแล้ว ใบที่หมดเวลาแต่ยังไม่ถูกปิด และค่าสมัครที่ต้องตรวจ
 
 **เงิน** ใช้บัญชี Omise และ webhook `/webhooks/omise` ตัวเดียวกับยิม charge ของงานแข่งมี `metadata[race_entry]`
@@ -921,7 +922,8 @@ cd public/img/stations && for f in *.svg; do magick -background none -density 60
   ปุ่มบันทึกรับเงิน ยกเลิก คืนเงิน และส่งออก CSV (มีข้อมูลสุขภาพ) เฉพาะผู้ดูแลระบบ
 - โค้ดส่วนลดงานแข่ง (ผู้ดูแลระบบเท่านั้น) แยกจากคูปองยิม
 
-**ราคาครั้งที่ 1** (เจ้าของงานเปลี่ยน 15 ธ.ค. 2569) เดี่ยว 490 ต่อคน · คู่คนละ 390 ทีมชำระรวม 780 · เด็กฟรี (แสดงราคาเต็ม 390 ต่อคนขีดฆ่า) ไม่มี Early Bird
+**ราคาครั้งที่ 1** (เจ้าของงานปรับ 15 ธ.ค. 2569) เดี่ยว 590 ต่อคน · คู่คนละ 490 ทีมชำระรวม 980 · เด็กฟรี (แสดงราคาเต็มเท่าผู้ใหญ่ขีดฆ่า) ไม่มี Early Bird
+งานที่สร้างไว้แล้วด้วยราคาเดิม (490 / 780) migration `2026_12_15_140000_race_one_new_prices` เปลี่ยนให้ตอน deploy เฉพาะช่องที่ยังเป็นราคาเดิม ใบสมัครที่ส่งแล้วคงยอดเดิม
 ไม่มีเสื้อที่ระลึกและเหรียญ · รับรวม 300 ที่ · สถานที่ สนามกีฬากลางจังหวัดนครสวรรค์ · สนับสนุนโดยโรงพยาบาลศรีสวรรค์ นครสวรรค์
 (โลโก้ `public/images/race/sponsors/srisawan-hospital.png` ดาวน์โหลดจาก srisawan.com ตอนสร้างงานคัดลอกไปไว้ใน disk public)
 

@@ -115,7 +115,7 @@ class CategoriesRelationManager extends RelationManager
                         ->rule(fn () => fn ($attr, $value, $fail) => (float) $value > 0 && (float) $value < 20 ? $fail('ราคาต้องเป็น 0 หรือตั้งแต่ 20 บาท') : null),
                     TextInput::make('list_price')->label(fn (Get $get) => 'ราคาเต็มที่แสดงขีดฆ่า '.((int) $get('team_size') > 1 ? '(ต่อทีม)' : '(ต่อคน)'))
                         ->numeric()->minValue(0)->prefix('฿')->placeholder('ไม่แสดง')
-                        ->helperText('ไม่บังคับ เช่น เด็กฟรี: ราคาปกติ 0 ราคาเต็ม 390 (คู่ 780) หน้าเว็บแสดง "ฟรี" คู่กับ ฿390 ต่อคนขีดฆ่า'),
+                        ->helperText('ไม่บังคับ เช่น เด็กฟรี: ราคาปกติ 0 ราคาเต็ม 590 (คู่ 980) หน้าเว็บแสดง "ฟรี" คู่กับ ฿590 ต่อคนขีดฆ่า'),
                     Repeater::make('price_tiers')->label('ขั้นราคา (เช่น Early Bird)')
                         ->columns(['default' => 1, 'md' => 4])
                         ->schema([
