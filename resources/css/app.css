@@ -1320,6 +1320,125 @@
 .race-prose strong { color: #00334a; }
 .race-prose a { color: #007595; text-decoration: underline; }
 
+/* บัตรผ่านประเภทการแข่ง (หน้าโปรโมต): หนึ่งใบต่อกลุ่ม มีรอยปรุคั่นราคาจากประเภทย่อย
+   ใบที่คุ้มที่สุดเป็นสีกลางคืนแบบตั๋วจริง ใบอื่นขาว รอยปรุเจาะเป็นสีพื้นหน้า (paper) จึงดูเหมือนตัดทะลุ */
+.race-pass {
+    position: relative;
+    overflow: hidden;
+    border-radius: 30px;
+    background: #fff;
+    color: #1c2f3a;
+    box-shadow: 0 1px 2px rgba(28, 47, 58, .05), 0 22px 44px -24px rgba(28, 47, 58, .28);
+}
+
+.race-pass.is-featured {
+    color: #fff;
+    background-color: #041c28;
+    background-image:
+        radial-gradient(80% 45% at 100% 0%, rgba(255, 215, 88, .16) 0%, rgba(255, 215, 88, 0) 70%),
+        radial-gradient(90% 55% at 0% 0%, rgba(43, 187, 215, .22) 0%, rgba(43, 187, 215, 0) 60%),
+        linear-gradient(180deg, #06283a 0%, #041c28 70%);
+    box-shadow: 0 30px 60px -28px rgba(4, 28, 40, .7);
+}
+
+.race-pass-price {
+    font-family: "Plus Jakarta Sans", "IBM Plex Sans Thai", sans-serif;
+    font-size: 52px;
+    font-weight: 800;
+    line-height: .95;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+}
+
+.race-pass-baht { margin-right: .06em; font-size: .5em; font-weight: 700; vertical-align: .62em; letter-spacing: 0; }
+.race-pass-unit { font-size: 14px; color: #5b676c; }
+.race-pass-note { font-size: 14px; color: #5b676c; }
+.race-pass-tick { color: #007595; }
+
+.race-pass.is-featured .race-pass-unit,
+.race-pass.is-featured .race-pass-note { color: rgba(255, 255, 255, .66); }
+.race-pass.is-featured .race-pass-tick { color: #2bbbd7; }
+
+.race-pass-cut {
+    position: relative;
+    height: 40px;
+}
+
+.race-pass-cut::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -15px;
+    right: -15px;
+    height: 30px;
+    margin-top: -15px;
+    background:
+        radial-gradient(circle at 15px 50%, #f3f6f8 14.5px, transparent 15px) left / 30px 30px no-repeat,
+        radial-gradient(circle at 15px 50%, #f3f6f8 14.5px, transparent 15px) right / 30px 30px no-repeat;
+}
+
+.race-pass-cut::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 26px;
+    right: 26px;
+    border-top: 2px dashed #d6dcde;
+}
+
+.race-pass.is-featured .race-pass-cut::after { border-top-color: rgba(255, 255, 255, .18); }
+
+.race-pass-option {
+    display: flex;
+    min-height: 64px;
+    align-items: center;
+    gap: .85rem;
+    border-radius: 20px;
+    background: #f3f6f8;
+    padding: .7rem .8rem .7rem .75rem;
+    transition: background-color .2s, box-shadow .2s;
+}
+
+.race-pass-option.is-live:hover { background: #e8eef1; }
+.race-pass-option.is-live:focus-visible { outline: 2px solid #218dae; outline-offset: 2px; }
+
+.race-pass-option-icon {
+    display: grid;
+    height: 38px;
+    width: 38px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 12px;
+    background: #fff;
+    color: #00516f;
+    box-shadow: 0 1px 2px rgba(28, 47, 58, .08);
+}
+
+.race-pass-option-meta { font-size: 12.5px; line-height: 1.45; color: #5b676c; }
+
+.race-pass-go {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: .15rem;
+    border-radius: 9999px;
+    background: #041c28;
+    padding: .5rem .7rem .5rem 1rem;
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    transition: background-color .2s;
+}
+
+.race-pass-option.is-live:hover .race-pass-go { background: #00516f; }
+
+.race-pass.is-featured .race-pass-option { background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.race-pass.is-featured .race-pass-option.is-live:hover { background: rgba(255, 255, 255, .12); }
+.race-pass.is-featured .race-pass-option-icon { background: rgba(255, 255, 255, .1); color: #ffd758; box-shadow: none; }
+.race-pass.is-featured .race-pass-option-meta { color: rgba(255, 255, 255, .62); }
+.race-pass.is-featured .race-pass-go { background: #ffd758; color: #1c2f3a; }
+.race-pass.is-featured .race-pass-option.is-live:hover .race-pass-go { background: #ffe27f; }
+
 .race-ticket {
     position: relative;
     border-radius: 28px;

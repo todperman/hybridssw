@@ -45,49 +45,13 @@
                 <h2 class="font-display text-[20px] font-extrabold text-ink">เลือกประเภทการแข่ง</h2>
                 <p class="mt-1 text-[14.5px] text-muted">สมัครให้ตัวเองหรือให้คนอื่นก็ได้ · ราคาต่อคน ประเภทคู่ชำระรวมทั้งทีมครั้งเดียว</p>
 
-                <div class="mt-5 space-y-7">
-                    @foreach ($this->categories->groupBy(fn ($c) => $c->requiresGuardian() ? 'youth' : 'adult-'.$c->team_size) as $key => $group)
-                        @php($first = $group->first())
-                        <div>
-                            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                                <p class="race-kicker text-muted">{{ $first->requiresGuardian() ? 'เด็ก' : $first->formatLabel() }}</p>
-                                @if ($first->requiresGuardian())
-                                    <p class="text-[13px] text-muted">{{ $first->ageLabel() }} ณ วันแข่ง · ผู้ปกครองเป็นผู้สมัคร</p>
-                                @elseif ($first->isTeam())
-                                    <p class="text-[13px] text-muted">กรอกรายชื่อครบทั้ง 2 คนในใบเดียว</p>
-                                @endif
-                            </div>
-                            <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                                @foreach ($group as $c)
-                                    @php($p = $c->currentPrice())
-                                    @php($left = $c->spotsLeft() ?? PHP_INT_MAX)
-                                    <button type="button" wire:click="chooseCategory({{ $c->id }})" wire:key="cat-{{ $c->id }}" @disabled($left <= 0)
-                                            class="group flex items-start justify-between gap-3 rounded-[22px] border-2 border-line bg-white/80 p-5 text-start transition hover:border-brand-deep hover:bg-white disabled:cursor-not-allowed disabled:opacity-55">
-                                        <span class="min-w-0">
-                                            <span class="flex flex-wrap items-center gap-2">
-                                                <span class="font-display text-[18px] font-extrabold text-ink">{{ $c->name }}</span>
-                                                @if ($p['label'] && $left > 0)<span class="chip bg-accent text-ink">{{ $p['label'] }}</span>@endif
-                                            </span>
-                                            @if ($c->description)<span class="mt-1 block text-[13.5px] text-muted">{{ $c->description }}</span>@endif
-                                            <span class="mt-3 block text-[13px] {{ $left <= 0 ? 'text-red-700' : ($left <= 5 ? 'text-mine-deep' : 'text-muted') }}">
-                                                {{ $left <= 0 ? 'เต็มแล้ว' : 'เหลือ '.$left.' '.($c->isTeam() ? 'ทีม' : 'ที่') }}
-                                            </span>
-                                        </span>
-                                        <span class="shrink-0 text-end">
-                                            @if ($p['price'] > 0)
-                                                <span class="block font-display text-[24px] font-extrabold leading-none text-ink">฿{{ number_format($c->perPerson($p['price'])) }}<span class="text-[13px] font-semibold text-muted">/คน</span></span>
-                                                @if ($c->isTeam())<span class="mt-1 block text-[12.5px] text-muted">ทีม {{ $c->team_size }} คน ฿{{ number_format($p['price']) }}</span>@endif
-                                            @else
-                                                <span class="block font-display text-[24px] font-extrabold leading-none text-ink">ฟรี</span>
-                                            @endif
-                                            @if ($p['was'])<span class="mt-1 block text-[13px] text-muted line-through">฿{{ number_format($c->perPerson($p['was'])) }}/คน</span>@endif
-                                            <span class="mt-3 inline-grid h-9 w-9 place-items-center rounded-full bg-mist text-ink transition group-hover:bg-[#041c28] group-hover:text-white">@svg('lucide-arrow-right', 'h-4 w-4')</span>
-                                        </span>
-                                    </button>
-                                @endforeach
-                            </div>
-                        </div>
-                    @endforeach
+                <div class="mt-6">
+                    @include('race.partials.passes', [
+                        'mode' => 'choose',
+                        'state' => 'open',
+                        'columns' => 'sm:grid-cols-2',
+                        'cards' => $this->categories->map(fn ($c) => ['category' => $c, 'price' => $c->currentPrice(), 'remaining' => $c->spotsLeft()]),
+                    ])
                 </div>
             @endif
 

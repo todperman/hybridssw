@@ -245,11 +245,13 @@
                 </div>
             </div>
 
+            <div class="mt-9">@include('race.partials.passes', ['mode' => 'link'])</div>
+
             {{-- เงินรางวัล overall ของแต่ละประเภท --}}
             @php($prizes = $race->prizeList())
             @if ($prizes && $cards->contains(fn ($c) => $c['category']->awards_prizes))
                 @php($noPrize = $cards->reject(fn ($c) => $c['category']->awards_prizes)->map(fn ($c) => $c['category']->name))
-                <div class="mt-7 grid gap-4 rounded-[24px] border border-line bg-white/85 p-4 shadow-soft sm:grid-cols-[minmax(0,15rem)_1fr] sm:items-center sm:p-5">
+                <div class="mt-10 grid gap-4 rounded-[24px] border border-line bg-white/85 p-4 shadow-soft sm:grid-cols-[minmax(0,15rem)_1fr] sm:items-center sm:p-5">
                     <div class="flex items-center gap-3.5 px-1">
                         <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-accent text-ink">@svg('lucide-medal', 'h-5 w-5', ['stroke-width' => '1.9'])</span>
                         <div>
@@ -288,86 +290,6 @@
                     </ul>
                 </div>
             @endif
-
-            @foreach ($cards->groupBy(fn ($c) => $c['category']->requiresGuardian() ? 'youth' : 'adult-'.$c['category']->team_size) as $key => $group)
-                @php($head = $group->first()['category'])
-                @php($size = $head->team_size)
-                <div class="mt-8">
-                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span class="grid h-9 w-9 place-items-center rounded-xl {{ $head->requiresGuardian() ? 'bg-accent text-ink' : 'bg-[#041c28] text-white' }}">@svg($head->requiresGuardian() ? 'lucide-baby' : ($size > 1 ? 'lucide-users' : 'lucide-user'), 'h-4.5 w-4.5', ['style' => 'width:18px;height:18px'])</span>
-                        <h3 class="font-display text-[20px] font-extrabold text-ink">{{ $head->requiresGuardian() ? 'เด็ก' : $head->formatLabel() }}</h3>
-                        <span class="text-[14px] text-muted">
-                            @if ($head->requiresGuardian())
-                                {{ $group->map(fn ($c) => $c['category']->formatLabel())->unique()->implode('และ') }} · {{ $head->ageLabel() }} ณ วันแข่ง · น้ำหนักเบา · ผู้ปกครองเป็นผู้สมัคร
-                            @else
-                                {{ $size > 1 ? 'ทีมละ '.$size.' คน · กรอกรายชื่อครบทั้งสองคน' : '' }}
-                            @endif
-                        </span>
-                    </div>
-                    <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        @foreach ($group as $card)
-                            @php($c = $card['category'])
-                            @php($p = $card['price'])
-                            @php($full = $card['remaining'] !== null && $card['remaining'] <= 0)
-                            <article class="card flex flex-col overflow-hidden {{ $full ? 'opacity-70' : '' }}">
-                                <div class="flex items-start justify-between gap-3 border-b border-line px-5 pb-4 pt-5">
-                                    <div>
-                                        <h4 class="font-display text-[19px] font-extrabold text-ink">{{ $c->name }}</h4>
-                                        @if ($c->description)<p class="mt-1 text-[13.5px] text-muted">{{ $c->description }}</p>@endif
-                                    </div>
-                                    @if ($full)
-                                        <span class="chip shrink-0 bg-red-50 text-red-700">เต็มแล้ว</span>
-                                    @elseif ($p['label'])
-                                        <span class="chip shrink-0 bg-accent text-ink">{{ $p['label'] }}</span>
-                                    @endif
-                                </div>
-                                <div class="flex flex-1 flex-col px-5 pb-5 pt-4">
-                                    <div class="flex items-baseline gap-2">
-                                        <span class="font-display text-[34px] font-extrabold leading-none {{ $p['price'] > 0 ? 'text-ink' : 'text-emerald-700' }}">{{ $p['price'] > 0 ? '฿'.number_format($c->perPerson($p['price'])) : 'ฟรี' }}</span>
-                                        @if ($p['was'])
-                                            <span class="text-[17px] font-semibold text-muted line-through decoration-2">฿{{ number_format($c->perPerson($p['was'])) }}</span>
-                                        @endif
-                                        @if ($p['price'] > 0 || $p['was'])<span class="text-[13px] text-muted">ต่อคน</span>@endif
-                                    </div>
-                                    @if ($c->isTeam() && $p['price'] > 0)
-                                        <p class="mt-1.5 text-[13px] text-muted">ทีม {{ $c->team_size }} คน ชำระรวม ฿{{ number_format($p['price']) }}</p>
-                                    @endif
-                                    @if ($p['label'])
-                                        <p class="mt-2 text-[13px] text-accent-ink">
-                                            {{ $p['label'] }}
-                                            @if ($p['until']) ถึง {{ \App\Support\ThaiDate::shortTime($p['until']) }} @endif
-                                            @if ($p['left'] !== null) · เหลือ {{ $p['left'] }} {{ $c->isTeam() ? 'ทีม' : 'ที่' }} @endif
-                                        </p>
-                                    @endif
-
-                                    {{-- แถบที่ว่างต่อประเภท แสดงเมื่อประเภทนี้จำกัดจำนวนแยก (ไม่จำกัดแยก = ใช้ยอดรวมของงานด้านบน) --}}
-                                    @if ($c->capacity !== null)
-                                        @php($taken = max(0, $c->capacity - (int) $c->remaining()))
-                                        <div class="mt-4">
-                                            <div class="flex justify-between text-[12.5px] text-muted">
-                                                <span>{{ $full ? 'รับครบแล้ว' : 'เหลือ '.$card['remaining'].' '.($c->isTeam() ? 'ทีม' : 'ที่') }}</span>
-                                                <span>รับ {{ $c->capacity }}</span>
-                                            </div>
-                                            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-track">
-                                                <div class="h-full rounded-full bg-gradient-to-r from-brand-dark to-brand-light" style="width: {{ $c->capacity ? min(100, round($taken / $c->capacity * 100)) : 0 }}%"></div>
-                                            </div>
-                                        </div>
-                                    @elseif ($full)
-                                        <p class="mt-4 text-[12.5px] font-medium text-red-700">รับครบแล้ว</p>
-                                    @endif
-
-                                    <div class="mt-5 flex-1"></div>
-                                    @if ($state === 'open' && ! $full)
-                                        <a href="{{ route('race.register', ['slug' => $race->slug, 'category' => $c->id]) }}" class="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full bg-[#041c28] text-[15px] font-semibold text-white transition hover:bg-brand-dark">
-                                            สมัครประเภทนี้ @svg('lucide-arrow-right', 'h-4 w-4')
-                                        </a>
-                                    @endif
-                                </div>
-                            </article>
-                        @endforeach
-                    </div>
-                </div>
-            @endforeach
         </section>
 
     </div>
