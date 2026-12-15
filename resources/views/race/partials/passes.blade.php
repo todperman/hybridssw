@@ -7,7 +7,7 @@
     ใช้ทั้งหน้าโปรโมตและขั้นที่ 1 ของฟอร์มสมัคร
     รับ: $race, $cards (category, price, remaining), $state
          $mode   'link' (หน้าโปรโมต: แถวเป็นลิงก์ไปฟอร์ม) หรือ 'choose' (ฟอร์ม: แถวเรียก chooseCategory)
-         $columns คลาสคอลัมน์เอง ถ้าที่วางแคบกว่าหน้าจอ (ฟอร์มกว้างแค่ max-w-3xl)
+         $columns คลาสคอลัมน์เอง ถ้าที่วางแคบกว่าหน้าจอ (ไม่ส่ง = 2 คอลัมน์ที่ md สามคอลัมน์ที่ lg)
 --}}
 @php
     $groups = $cards->groupBy(fn ($c) => $c['category']->requiresGuardian() ? 'youth' : 'adult-'.$c['category']->team_size)->values();

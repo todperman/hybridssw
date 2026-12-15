@@ -2,10 +2,12 @@
     @php($race = $this->race)
     @php($category = $this->category)
     @php($open = $race->isOpen())
+    {{-- ขั้นที่ 1 วางบัตรผ่านสามใบเรียงกันจึงกว้างกว่า ขั้นกรอกข้อมูลแคบลงให้อ่านง่าย --}}
+    @php($width = $step === 1 && $open ? 'max-w-5xl' : 'max-w-3xl')
 
     {{-- หัวหน้า + ขั้นตอน --}}
     <section class="race-night text-white">
-        <div class="mx-auto max-w-3xl px-4 pb-8 pt-8 sm:px-6">
+        <div class="mx-auto {{ $width }} px-4 pb-8 pt-8 sm:px-6">
             <a href="{{ $race->url() }}" class="inline-flex items-center gap-1.5 text-[13.5px] text-white/70 hover:text-white">@svg('lucide-arrow-left', 'h-4 w-4') {{ $race->title() }}</a>
             <h1 class="mt-3 font-display text-[28px] font-extrabold heading-th sm:text-[34px]">สมัครแข่ง</h1>
 
@@ -26,7 +28,7 @@
         </div>
     </section>
 
-    <div class="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+    <div class="mx-auto {{ $width }} px-4 py-8 sm:px-6">
         @if (! $open)
             <div class="card p-6 text-center">
                 <p class="font-display text-[18px] font-bold text-ink">{{ $race->stateLabel() }}</p>
@@ -49,7 +51,6 @@
                     @include('race.partials.passes', [
                         'mode' => 'choose',
                         'state' => 'open',
-                        'columns' => 'sm:grid-cols-2',
                         'cards' => $this->categories->map(fn ($c) => ['category' => $c, 'price' => $c->currentPrice(), 'remaining' => $c->spotsLeft()]),
                     ])
                 </div>
