@@ -155,8 +155,9 @@ class CategoriesRelationManager extends RelationManager
             ->columns([
                 TextColumn::make('name')->label('ประเภท')->weight('bold')->description(fn (RaceCategory $r) => $r->formatLabel().' · '.$r->gender_rule->label().' · '.$r->ageLabel()),
                 TextColumn::make('price')->label('ราคาตอนนี้')
-                    ->state(fn (RaceCategory $r) => $r->currentPrice())
-                    ->formatStateUsing(fn ($state) => ($state['price'] > 0 ? '฿'.number_format($state['price']) : 'ฟรี').($state['was'] ? ' (เต็ม ฿'.number_format($state['was']).')' : ''))
+                    // ส่งเป็นข้อความ ถ้าส่ง array ตาราง Filament จะจัดรูปทีละค่าในนั้น (ค่าแรกเป็น null เมื่อไม่มีช่วงราคาพิเศษ แล้วหน้าแก้งานแข่งล้ม)
+                    ->state(fn (RaceCategory $r) => (($p = $r->currentPrice())['price'] > 0 ? '฿'.number_format($p['price']) : 'ฟรี')
+                        .($p['was'] ? ' (เต็ม ฿'.number_format($p['was']).')' : ''))
                     ->description(fn (RaceCategory $r) => ($p = $r->currentPrice())['label']
                         ? $p['label'].' · ปกติ ฿'.number_format($p['regular']).($p['left'] !== null ? ' · เหลือ '.$p['left'] : '')
                         : ($r->isTeam() ? 'ต่อทีม '.$r->team_size.' คน · คนละ ฿'.number_format($r->perPerson($r->currentPrice()['price'])) : 'ต่อคน')),

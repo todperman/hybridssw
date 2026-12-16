@@ -10,6 +10,7 @@ use App\Filament\Resources\RaceEntries\Pages\ViewRaceEntry;
 use App\Filament\Resources\Races\Pages\CreateRace;
 use App\Filament\Resources\Races\Pages\EditRace;
 use App\Filament\Resources\Races\Pages\ListRaces;
+use App\Filament\Resources\Races\RelationManagers\CategoriesRelationManager;
 use App\Models\Race;
 use App\Notifications\RaceNotice;
 use App\Support\RaceDefaults;
@@ -119,6 +120,22 @@ class RaceAdminTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame(2, $race->fresh()->rules_version);
+    }
+
+    #[Test]
+    public function the_category_table_on_the_race_page_shows_current_prices(): void
+    {
+        // ตารางประเภทโหลดแยกหลังหน้าแก้งานแข่ง ถ้าล้ม หน้าขึ้น "บันทึกไม่สำเร็จ" ทั้งที่ยังไม่ได้กดบันทึก (เจอบนเซิร์ฟเวอร์จริง 16 ธ.ค. 2569)
+        $race = $this->makeRace();
+        $this->category($race, 'คู่ ผสม')->update(['price_tiers' => [['label' => 'Early bird', 'price' => 690, 'until' => '2027-01-01 00:00', 'quota' => 20]]]);
+        $this->category($race, 'เดี่ยว เด็ก')->update(['price' => 0, 'list_price' => 290]);
+        $this->actingAs($this->makeAdmin($this->makeGym()));
+
+        Livewire::test(CategoriesRelationManager::class, ['ownerRecord' => $race, 'pageClass' => EditRace::class])
+            ->assertOk()
+            ->assertSee('Early bird')
+            ->assertSee('เหลือ 20')
+            ->assertSee('ฟรี (เต็ม ฿290)');
     }
 
     #[Test]
