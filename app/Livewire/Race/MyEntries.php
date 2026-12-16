@@ -3,6 +3,7 @@
 namespace App\Livewire\Race;
 
 use App\Models\Race;
+use App\Models\RaceApplication;
 use App\Models\RaceEntry;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
@@ -22,8 +23,12 @@ class MyEntries extends Component
 
         $current = Race::current();
 
+        // ใบสมัครช่างภาพ/ร้านค้าของบัญชีนี้
+        $applications = RaceApplication::where('user_id', $user->id)->with('race')->latest('id')->get();
+
         return view('livewire.race.my-entries', [
             'entries' => $entries,
+            'applications' => $applications,
             'current' => $current && $current->isOpen() ? $current : null,
             // ลงครบทั้งเดี่ยวและคู่แล้ว ปุ่มด้านบนจึงเป็น "สมัครให้คนอื่น" ยังลงได้อีกแบบเป็น "สมัครเพิ่ม"
             'racing' => $current ? $current->athleteEntryFor($user) : null,

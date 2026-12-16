@@ -7,6 +7,7 @@ use App\Models\Race;
 use App\Support\RaceDefaults;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -20,6 +21,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Str;
 
 /**
  * ฟอร์มงานแข่งหนึ่งครั้ง แบ่งเป็นแท็บตามงานที่ทำจริง: ข้อมูลงาน · หน้าโปรโมต · สถานี · กติกาและเอกสาร
@@ -39,6 +41,7 @@ class RaceForm
                     Tab::make('หน้าโปรโมต')->icon('heroicon-o-photo')->schema(static::promo()),
                     Tab::make('สถานี')->icon('heroicon-o-bolt')->schema(static::stations()),
                     Tab::make('กติกาและเอกสาร')->icon('heroicon-o-document-text')->schema(static::documents()),
+                    Tab::make('ช่างภาพและร้านค้า')->icon('heroicon-o-camera')->schema(static::applications()),
                 ]),
         ]);
     }
@@ -210,16 +213,34 @@ class RaceForm
                 ]),
 
             Section::make('กำหนดการวันงาน')
+                ->description('ผูกแถวกับประเภทการแข่ง ผู้แข่งประเภทนั้นจะเห็นช่วงปล่อยตัวของตัวเองในหน้าสมัคร ใบสมัคร E-ticket และอีเมลยืนยัน · แถวที่ไม่ผูกประเภทแสดงบนหน้างานอย่างเดียว เช่น เปิดจุดรายงานตัว มอบรางวัล')
                 ->schema([
                     Repeater::make('schedule')->hiddenLabel()
-                        ->columns(['default' => 1, 'md' => 4])
+                        ->columns(['default' => 2, 'md' => 6])
                         ->schema([
-                            TextInput::make('time')->label('เวลา')->placeholder('07:30')->required()->maxLength(20),
-                            TextInput::make('title')->label('กิจกรรม')->required()->maxLength(160)->columnSpan(['md' => 3]),
+                            TextInput::make('time')->label('เริ่ม')->placeholder('09:00')->required()->maxLength(20)
+                                ->dehydrateStateUsing(fn (?string $state) => Race::clockTime($state) ?? $state),
+                            TextInput::make('end')->label('ถึง (ไม่บังคับ)')->placeholder('10:00')
+                                ->rule('regex:/^\s*([01]?\d|2[0-3])[:.][0-5]\d\s*$/')
+                                ->validationMessages(['regex' => 'ใส่เวลาแบบ 10:00'])
+                                ->dehydrateStateUsing(fn (?string $state) => Race::clockTime($state)),
+                            TextInput::make('title')->label('กิจกรรม')->required()->maxLength(160)->columnSpan(['default' => 2, 'md' => 2]),
+                            Select::make('category_ids')->label('ช่วงปล่อยตัวของประเภท')->multiple()->columnSpan(['default' => 2, 'md' => 2])
+                                ->options(fn (?Race $record) => $record?->categories()->orderBy('sort_order')->orderBy('id')->pluck('name', 'id')->all() ?? [])
+                                ->visible(fn (?Race $record) => (bool) $record)
+                                ->placeholder('ไม่ผูก'),
                         ])
-                        ->itemLabel(fn (array $state) => trim(($state['time'] ?? '').' '.($state['title'] ?? '')) ?: null)
+                        ->default(RaceDefaults::schedule())
+                        ->itemLabel(function (array $state) {
+                            $end = Race::clockTime($state['end'] ?? null);
+
+                            return trim(($state['time'] ?? '').($end ? '–'.$end : '').' '.($state['title'] ?? '')) ?: null;
+                        })
+                        ->reorderable()
                         ->collapsible()
                         ->addActionLabel('เพิ่มกำหนดการ'),
+                    Textarea::make('schedule_note')->label('หมายเหตุใต้กำหนดการ')->rows(2)->maxLength(500)->default(RaceDefaults::scheduleNote())
+                        ->helperText('แสดงใต้กำหนดการ ในใบสมัคร และในอีเมลยืนยัน · เว้นว่างเพื่อไม่แสดง'),
                 ]),
 
             Section::make('ผู้สนับสนุน')
@@ -325,6 +346,66 @@ class RaceForm
                 ->description('ข้อความตั้งต้นเป็นตัวอย่าง ต้องให้เจ้าของงานยืนยันก่อนประกาศ · {name_changes} แทนจำนวนครั้งที่เปลี่ยนชื่อได้')
                 ->schema([
                     MarkdownEditor::make('refund_policy')->hiddenLabel()->toolbarButtons($toolbar)->default(RaceDefaults::refundPolicy()),
+                ]),
+        ];
+    }
+
+    /** รับสมัครช่างภาพและร้านค้า (ตั้งแยกกัน เปิด/ปิดได้อิสระ) */
+    protected static function applications(): array
+    {
+        $toolbar = ['bold', 'italic', 'bulletList', 'orderedList', 'link', 'undo', 'redo'];
+        $p = RaceDefaults::photographerSettings();
+        $v = RaceDefaults::vendorSettings();
+
+        return [
+            Section::make('ช่างภาพ')
+                ->description('ผู้สมัครกรอกใบสมัครพร้อมลิงก์ผลงานและรูปหน้าตรง ทีมงานพิจารณาที่เมนู งานแข่ง → ช่างภาพและร้านค้า · ค่าธรรมเนียม 0 = อนุมัติแล้วออกบัตรทันที')
+                ->columns(['default' => 1, 'md' => 2, 'lg' => 4])
+                ->schema([
+                    Toggle::make('photographer_settings.open')->label('เปิดรับสมัครช่างภาพ')->default(false)->columnSpanFull()
+                        ->helperText('เปิดแล้วหน้างานแข่งมีส่วน "ร่วมงานกับเรา" และลิงก์สมัคร'),
+                    DateTimePicker::make('photographer_settings.closes_at')->label('ปิดรับสมัคร')->seconds(false)->native(false)->displayFormat('d/m/Y H:i')
+                        ->helperText('ว่าง = สิ้นวันก่อนวันงาน'),
+                    TextInput::make('photographer_settings.fee')->label('ค่าลงทะเบียน (บาท)')->numeric()->minValue(0)->default($p['fee'])
+                        ->helperText('0 = ไม่มีค่าใช้จ่าย · ชำระออนไลน์ขั้นต่ำ 20 บาท'),
+                    TextInput::make('photographer_settings.capacity')->label('รับสูงสุด (คน)')->numeric()->minValue(1)
+                        ->helperText('ว่าง = ไม่จำกัด (ทีมงานคัดเลือกเอง)'),
+                    TextInput::make('photographer_settings.pay_days')->label('ให้ชำระภายใน (วันหลังอนุมัติ)')->numeric()->minValue(1)->maxValue(30)->default($p['pay_days']),
+                    Textarea::make('photographer_settings.intro')->label('ข้อความแนะนำบนหน้ารับสมัคร')->rows(2)->maxLength(400)->default($p['intro'])->columnSpanFull(),
+                    MarkdownEditor::make('photographer_settings.terms')->label('ข้อตกลงช่างภาพ (ผู้สมัครติ๊กยอมรับ แก้แล้วนับเป็นฉบับใหม่)')
+                        ->toolbarButtons($toolbar)->default($p['terms'])->columnSpanFull(),
+                    Hidden::make('photographer_settings.terms_version')->default(1),
+                ]),
+            Section::make('ร้านค้าในงาน')
+                ->description('ร้านเลือกแบบบูธและจำนวนบูธ ทีมงานอนุมัติแล้วร้านชำระค่าบูธออนไลน์ภายในกำหนด · ราคาตั้งต้นเป็นค่าตัวอย่าง ตั้งราคาจริงก่อนอนุมัติร้านแรก')
+                ->columns(['default' => 1, 'md' => 2])
+                ->schema([
+                    Toggle::make('vendor_settings.open')->label('เปิดรับสมัครร้านค้า')->default(false)->columnSpanFull(),
+                    DateTimePicker::make('vendor_settings.closes_at')->label('ปิดรับสมัคร')->seconds(false)->native(false)->displayFormat('d/m/Y H:i')
+                        ->helperText('ว่าง = สิ้นวันก่อนวันงาน'),
+                    TextInput::make('vendor_settings.pay_days')->label('ให้ชำระภายใน (วันหลังอนุมัติ)')->numeric()->minValue(1)->maxValue(30)->default($v['pay_days']),
+                    Toggle::make('vendor_settings.show_prices')->label('แสดงราคาบูธบนเว็บ')->default(false)->columnSpanFull()
+                        ->helperText('ปิดไว้: หน้าเว็บไม่แสดงราคา ผู้สมัครเห็นยอดเมื่อทีมงานอนุมัติแล้ว · ราคาด้านล่างใช้เป็นยอดตั้งต้นตอนอนุมัติ แก้ได้ทุกใบ'),
+                    Textarea::make('vendor_settings.intro')->label('ข้อความแนะนำบนหน้ารับสมัคร')->rows(2)->maxLength(400)->default($v['intro'])->columnSpanFull(),
+                    Repeater::make('vendor_settings.packages')->label('แบบบูธ')
+                        ->schema([
+                            Hidden::make('key')->default(fn () => Str::lower(Str::random(8))),
+                            TextInput::make('name')->label('ชื่อแบบ')->required()->maxLength(80),
+                            TextInput::make('size')->label('ขนาดพื้นที่')->maxLength(80),
+                            TextInput::make('price')->label('ราคาต่อบูธ (บาท)')->numeric()->minValue(0)->required(),
+                            TextInput::make('capacity')->label('จำนวนบูธที่มี')->numeric()->minValue(0)->helperText('ว่าง = ไม่จำกัด'),
+                            TextInput::make('max_units')->label('ร้านหนึ่งขอได้สูงสุด (บูธ)')->numeric()->minValue(1)->maxValue(10)->default(1)->required(),
+                            Textarea::make('includes')->label('ที่ได้รับ')->rows(2)->maxLength(240)->columnSpanFull(),
+                        ])
+                        ->columns(['default' => 1, 'md' => 5])
+                        ->default($v['packages'])
+                        ->itemLabel(fn (array $state) => ($state['name'] ?? 'แบบบูธ').(isset($state['price']) && $state['price'] !== '' ? ' · ฿'.number_format((float) $state['price']) : ''))
+                        ->reorderable()->collapsible()->addActionLabel('เพิ่มแบบบูธ')->columnSpanFull(),
+                    TagsInput::make('vendor_settings.categories')->label('ประเภทสินค้าที่ให้เลือก')->default($v['categories'])->columnSpanFull()
+                        ->helperText('พิมพ์แล้วกด Enter'),
+                    MarkdownEditor::make('vendor_settings.terms')->label('ข้อตกลงร้านค้า (ผู้สมัครติ๊กยอมรับ แก้แล้วนับเป็นฉบับใหม่)')
+                        ->toolbarButtons($toolbar)->default($v['terms'])->columnSpanFull(),
+                    Hidden::make('vendor_settings.terms_version')->default(1),
                 ]),
         ];
     }

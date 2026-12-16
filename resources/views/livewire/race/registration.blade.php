@@ -216,6 +216,12 @@
                             @if ($race->event_starts_at)
                                 <div class="flex justify-between gap-4 px-5 py-3"><dt class="text-muted">วันแข่ง</dt><dd class="text-end text-ink">{{ \App\Support\ThaiDate::long($race->event_starts_at) }}{{ $race->venue_name ? ' · '.$race->venue_name : '' }}</dd></div>
                             @endif
+                            @if ($category && ($window = $race->startWindowLabel($category)))
+                                <div class="flex justify-between gap-4 px-5 py-3">
+                                    <dt class="text-muted">ช่วงปล่อยตัว (ประมาณ)</dt>
+                                    <dd class="text-end font-semibold text-ink">{{ $window }}@if ($race->scheduleNote())<span class="block max-w-[18rem] text-[12.5px] font-normal text-muted">{{ $race->scheduleNote() }}</span>@endif</dd>
+                                </div>
+                            @endif
                         </dl>
                     </section>
 

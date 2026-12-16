@@ -22,6 +22,26 @@
             </a>
         @endif
 
+        @foreach ($applications as $app)
+            <a href="{{ $app->url() }}" wire:key="app-{{ $app->id }}" class="card flex items-center justify-between gap-4 p-5 transition hover:shadow-lift">
+                <div class="flex min-w-0 items-center gap-3.5">
+                    <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#041c28] text-accent">@svg($app->kind->icon(), 'h-5 w-5')</span>
+                    <div class="min-w-0">
+                        <p class="text-[13px] font-semibold text-muted">{{ $app->kind->label() }} · {{ $app->race->title() }}</p>
+                        <p class="truncate text-[15.5px] font-semibold text-ink">{{ $app->displayName() }}</p>
+                        <p class="text-[13.5px] text-muted"><span class="font-mono">{{ $app->reference }}</span>{{ $app->packageLabel() ? ' · '.$app->packageLabel() : '' }}{{ $app->slot_label ? ' · '.$app->kind->slotName().' '.$app->slot_label : '' }}</p>
+                    </div>
+                </div>
+                <span @class([
+                    'chip shrink-0',
+                    'bg-emerald-50 text-emerald-700' => $app->isConfirmed(),
+                    'bg-accent-light text-accent-ink' => in_array($app->status->value, ['submitted', 'approved'], true),
+                    'bg-brand-light/20 text-brand-dark' => $app->status->value === 'waitlisted',
+                    'bg-mist text-muted' => ! $app->isOpen(),
+                ])>{{ $app->status->label() }}</span>
+            </a>
+        @endforeach
+
         @forelse ($entries as $e)
             <a href="{{ $e->url() }}" wire:key="e-{{ $e->id }}" class="card flex items-center justify-between gap-4 p-5 transition hover:shadow-lift">
                 <div class="min-w-0">
@@ -38,11 +58,13 @@
                 ])>{{ $e->isPending() && $e->hold_expires_at?->isFuture() && $e->awaitingConsent() ? 'รอเซ็นแบบยินยอม' : $e->status->label() }}</span>
             </a>
         @empty
+            @if ($applications->isEmpty())
             <div class="card p-8 text-center">
                 <p class="font-display text-[18px] font-bold text-ink">ยังไม่มีใบสมัคร</p>
                 <p class="mt-1 text-[14.5px] text-muted">สมัครงานแข่งแล้วใบสมัครและ E-ticket จะอยู่ที่นี่</p>
                 <a href="{{ route('race.index') }}" class="race-cta mt-5">ดูงานแข่ง</a>
             </div>
+            @endif
         @endforelse
     </div>
 </div>

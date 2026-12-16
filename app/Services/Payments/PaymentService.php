@@ -12,6 +12,7 @@ use App\Models\Refund;
 use App\Models\Reservation;
 use App\Models\User;
 use App\Services\Payments\Omise\OmiseClient;
+use App\Services\Races\RaceApplicationPaymentService;
 use App\Services\Races\RacePaymentService;
 use App\Services\Reservations\ReservationLocker;
 use App\Services\Reservations\ReservationNotifier;
@@ -308,6 +309,13 @@ class PaymentService
     public function syncOmiseCharge(string $chargeId): void
     {
         $charge = app(OmiseGateway::class)->fetchCharge($chargeId);
+
+        // ค่าบูธร้านค้าและค่าลงทะเบียนช่างภาพของงานแข่ง บันทึกแยกที่ race_application_payments
+        if (RaceApplicationPaymentService::owns($chargeId, $charge)) {
+            app(RaceApplicationPaymentService::class)->syncCharge($chargeId, $charge);
+
+            return;
+        }
 
         // ค่าสมัครงานแข่งใช้บัญชี Omise และ webhook ตัวเดียวกัน แต่บันทึกแยกที่ race_payments
         if (RacePaymentService::owns($chargeId, $charge)) {

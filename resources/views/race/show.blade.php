@@ -372,24 +372,41 @@
         @if ($race->schedule || $race->event_starts_at || $race->venue_name)
             <section id="schedule" class="scroll-mt-24 grid gap-8 lg:grid-cols-[1fr_1.15fr] lg:items-start">
                 @if ($race->schedule || $race->event_starts_at)
+                    {{-- ช่วงปล่อยตัวแต่ละประเภท: แถวที่ผูกประเภทบอกว่าใครแข่งช่วงไหน แถวอื่นเป็นกิจกรรมของงาน --}}
+                    @php($scheduleRows = $race->scheduleRows())
+                    @php($catNames = $race->categories->keyBy('id'))
+                    @php($span = $race->scheduleSpan())
                     <div class="lg:pt-2">
                         <p class="race-kicker text-brand-deep">กำหนดการวันงาน</p>
                         <h2 class="mt-3 font-display text-[30px] font-extrabold text-ink">{{ $race->event_starts_at ? \App\Support\ThaiDate::long($race->event_starts_at) : 'วันแข่ง' }}</h2>
-                        @if (! $race->schedule)
+                        @if ($span)
+                            <p class="mt-1.5 text-[15px] text-muted"><span class="font-semibold tabular-nums text-ink">{{ $span }} น.</span> · ปล่อยตัวทีละประเภท</p>
+                        @elseif (! $scheduleRows)
                             <p class="mt-3 text-[15px] text-muted">รายละเอียดเวลาจะแจ้งให้ทราบอีกครั้ง</p>
                         @endif
-                        @if ($race->schedule)
-                        <ol class="mt-6 space-y-0">
-                            @foreach ($race->schedule as $row)
-                                <li class="relative flex gap-5 pb-6 last:pb-0">
-                                    <span class="w-16 shrink-0 pt-0.5 font-display text-[17px] font-extrabold tabular-nums text-brand-deep">{{ $row['time'] ?? '' }}</span>
-                                    <span class="relative flex-1 border-l-2 border-line pl-5 text-[15.5px] text-ink">
-                                        <span class="absolute -left-[7px] top-1.5 h-3 w-3 rounded-full border-2 border-white bg-brand-deep ring-2 ring-brand-light/40"></span>
-                                        {{ $row['title'] ?? '' }}
-                                    </span>
-                                </li>
-                            @endforeach
-                        </ol>
+                        @if ($scheduleRows)
+                            <ol class="mt-6">
+                                @foreach ($scheduleRows as $row)
+                                    @php($rowCats = collect($row['category_ids'])->map(fn ($id) => $catNames[$id]->name ?? null)->filter())
+                                    <li class="relative grid grid-cols-[6.5rem_1fr] gap-4 sm:grid-cols-[8rem_1fr]">
+                                        <span class="pt-0.5 font-display text-[16px] font-extrabold tabular-nums leading-snug text-brand-deep sm:text-[17px]">
+                                            {{ $row['start'] }}@if ($row['end'])<span class="block text-[13px] font-semibold text-muted">ถึง {{ $row['end'] }}</span>@endif
+                                        </span>
+                                        <span @class(['relative border-l-2 border-line pl-5', 'pb-6' => ! $loop->last, 'pb-1' => $loop->last])>
+                                            <span class="absolute -left-[7px] top-1.5 h-3 w-3 rounded-full border-2 border-white bg-brand-deep ring-2 ring-brand-light/40"></span>
+                                            <span class="block font-display text-[16px] font-bold text-ink">{{ $row['title'] }}</span>
+                                            @if ($rowCats->count() > 1 || ($rowCats->count() === 1 && $rowCats->first() !== $row['title']))
+                                                <span class="mt-0.5 block text-[13.5px] text-muted">{{ $rowCats->implode(' · ') }}</span>
+                                            @endif
+                                        </span>
+                                    </li>
+                                @endforeach
+                            </ol>
+                        @endif
+                        @if ($scheduleRows && $race->scheduleNote())
+                            <p class="mt-6 flex items-start gap-2.5 rounded-2xl bg-accent-light/60 px-4 py-3 text-[14px] leading-relaxed text-accent-ink">
+                                @svg('lucide-info', 'mt-0.5 h-4 w-4 shrink-0') <span>{{ $race->scheduleNote() }}</span>
+                            </p>
                         @endif
                     </div>
                 @endif
@@ -472,6 +489,38 @@
                         </li>
                     @endforeach
                 </ul>
+            </section>
+        @endif
+
+        {{-- รับสมัครช่างภาพและร้านค้า (แสดงเฉพาะประเภทที่เปิดรับอยู่) --}}
+        @if ($joinKinds = $race->openApplicationKinds())
+            <section id="join" class="scroll-mt-24 grid gap-8 lg:grid-cols-[1fr_1.6fr] lg:items-center">
+                <div>
+                    <h2 class="font-display text-[30px] font-extrabold text-ink heading-th">ร่วมงานกับเรา</h2>
+                    <p class="mt-2 max-w-md text-[15px] leading-relaxed text-muted">ไม่ได้แข่งก็มาเป็นส่วนหนึ่งของวันแข่งได้ สมัครออนไลน์ ทีมงานพิจารณาและแจ้งผลทางอีเมล</p>
+                </div>
+                <div @class(['grid gap-4', 'sm:grid-cols-2' => count($joinKinds) > 1])>
+                    @foreach ($joinKinds as $jk)
+                        @php($jv = $jk === \App\Enums\RaceApplicationKind::Vendor)
+                        @php($jFee = $jv ? collect($race->vendorPackages())->min('price') : (float) $race->applicationSetting($jk, 'fee', 0))
+                        <a href="{{ $race->applicationUrl($jk) }}" class="race-night group relative isolate flex flex-col justify-between gap-6 overflow-hidden rounded-[26px] p-6 text-white transition hover:brightness-110">
+                            <span class="absolute -right-6 -top-6 -z-10 text-white/[0.06]">@svg($jk->icon(), 'h-40 w-40', ['stroke-width' => '1.2'])</span>
+                            <span>
+                                <span class="grid h-11 w-11 place-items-center rounded-2xl bg-accent text-ink">@svg($jk->icon(), 'h-5 w-5')</span>
+                                <span class="mt-4 block font-display text-[21px] font-extrabold">{{ $jv ? 'ออกร้านในงาน' : 'ช่างภาพในงาน' }}</span>
+                                <span class="mt-1 block text-[14px] leading-relaxed text-white/70">{{ $jv ? 'บูธสำหรับอาหาร เครื่องดื่ม และสินค้ากีฬา' : 'เก็บภาพนักกีฬาทุกสถานีและเส้นชัย ผ่านการคัดเลือกรับบัตรช่างภาพ' }}</span>
+                            </span>
+                            <span class="flex flex-wrap items-end justify-between gap-3">
+                                @if ($jv && ! $race->showsBoothPrices())
+                                    <span class="whitespace-nowrap text-[13px] text-white/60">{{ $jk->feeName() }}<span class="block text-[14.5px] font-semibold text-white">แจ้งพร้อมผลพิจารณา</span></span>
+                                @else
+                                    <span class="whitespace-nowrap text-[13px] text-white/60">{{ $jk->feeName() }}<span class="block font-display text-[18px] font-extrabold text-accent">{{ $jFee > 0 ? ($jv ? 'เริ่ม ' : '').'฿'.number_format($jFee) : 'ไม่มีค่าใช้จ่าย' }}</span></span>
+                                @endif
+                                <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-4 py-2 text-[14px] font-semibold ring-1 ring-white/20 transition group-hover:bg-white/20">สมัคร{{ $jk->label() }} @svg('lucide-arrow-right', 'h-4 w-4')</span>
+                            </span>
+                        </a>
+                    @endforeach
+                </div>
             </section>
         @endif
 

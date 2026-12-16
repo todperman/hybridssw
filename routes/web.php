@@ -6,6 +6,7 @@ use App\Http\Controllers\OmiseReturnController;
 use App\Http\Controllers\OmiseWebhookController;
 use App\Http\Controllers\PayoutStatementController;
 use App\Http\Controllers\PublicPageController;
+use App\Http\Controllers\RaceApplicationReturnController;
 use App\Http\Controllers\RaceConsentController;
 use App\Http\Controllers\RaceOmiseReturnController;
 use App\Http\Controllers\RacePageController;
@@ -14,6 +15,8 @@ use App\Http\Middleware\EnsureMemberIsApproved;
 use App\Http\Middleware\EnsureUserIsTrainer;
 use App\Livewire\Actions\Logout;
 use App\Livewire\MemberRegistration;
+use App\Livewire\Race\ApplicationForm;
+use App\Livewire\Race\ApplicationPage;
 use App\Livewire\Race\AthleteJoin;
 use App\Livewire\Race\EntryPage;
 use App\Livewire\Race\Live as RaceLive;
@@ -64,6 +67,9 @@ Route::prefix('race')->name('race.')->group(function () {
         Route::get('entries/{reference}/consents', [RaceConsentController::class, 'entry'])->name('entry.consents');
         Route::get('consents/{reference}', [RaceConsentController::class, 'show'])->name('consent');
         Route::get('join/{token}', AthleteJoin::class)->name('athlete');
+        // ใบสมัครช่างภาพ/ร้านค้า: สถานะ ชำระค่าธรรมเนียม และบัตร
+        Route::get('applications/{reference}', ApplicationPage::class)->name('application');
+        Route::get('applications/{reference}/payment-return', RaceApplicationReturnController::class)->name('application.payment-return');
         // รูปตัวอย่างของรูปโปรไฟล์ที่เพิ่งเลือก (แทนลิงก์ของ Livewire ที่เซิร์ฟเวอร์จริงบล็อก)
         Route::get('photo-preview', RacePhotoPreviewController::class)->name('photo-preview');
         // แดชบอร์ดของทีมจัดงาน (เปิดได้เฉพาะบัญชีหลังบ้าน ตรวจใน component)
@@ -74,6 +80,8 @@ Route::prefix('race')->name('race.')->group(function () {
     Route::get('{slug}/rules', [RacePageController::class, 'rules'])->name('rules');
     Route::get('{slug}/live', RaceLive::class)->name('live');
     Route::get('{slug}/register', Registration::class)->middleware('race.account')->name('register');
+    // รับสมัครช่างภาพและร้านค้า: ข้อมูลเปิดดูได้ทุกคน กรอกใบสมัครต้องมีบัญชี
+    Route::get('{slug}/{kind}', ApplicationForm::class)->whereIn('kind', ['photographers', 'vendors'])->name('apply');
 });
 
 // คนทั่วไปสมัครสมาชิกเอง แล้วจองยิมเอง (ปิดได้ด้วย GYM_REGISTRATION_PUBLIC=false)

@@ -46,8 +46,13 @@ class RaceAthletePhoto
         ];
     }
 
-    /** ประมวลผลและบันทึกรูป คืน path บน disk public */
-    public static function store(UploadedFile $file, int $raceId): string
+    /**
+     * ประมวลผลและบันทึกรูป คืน path บน disk public
+     *
+     * @param  string  $folder  โฟลเดอร์บน disk (รูปช่างภาพและร้านค้าแยกไว้ที่ race-applications)
+     * @param  int|null  $fit  null = ตัดจัตุรัส SIZE (รูปหน้า) · ตัวเลข = ย่อด้านยาวไม่เกินเท่านี้ ไม่ตัด (รูปสินค้า)
+     */
+    public static function store(UploadedFile $file, int $raceId, string $folder = 'race-athletes', ?int $fit = null): string
     {
         // เซิร์ฟเวอร์ที่ PHP ไม่มี GD: บอกผู้ใช้ให้สมัครไปก่อน ไม่ปล่อยให้หน้าพังเป็น 500 (gym:doctor เตือนเรื่องนี้)
         if (! function_exists('imagecreatefromstring')) {
@@ -73,7 +78,7 @@ class RaceAthletePhoto
             throw new \RuntimeException('อ่านรูปนี้ไม่ได้');
         }
 
-        $out = self::square($image, self::orientation($file));
+        $out = $fit ? self::contain($image, self::orientation($file), $fit) : self::square($image, self::orientation($file));
         imagedestroy($image);
 
         ob_start();
@@ -81,7 +86,7 @@ class RaceAthletePhoto
         $jpeg = ob_get_clean();
         imagedestroy($out);
 
-        $path = 'race-athletes/'.$raceId.'/'.Str::random(40).'.jpg';
+        $path = $folder.'/'.$raceId.'/'.Str::random(40).'.jpg';
         Storage::disk(self::DISK)->put($path, $jpeg);
 
         return $path;
@@ -154,6 +159,34 @@ class RaceAthletePhoto
         $out = imagecreatetruecolor(self::SIZE, self::SIZE);
         imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
         imagecopyresampled($out, $image, 0, 0, $x, $y, self::SIZE, self::SIZE, $side, $side);
+
+        $angle = match ($orientation) {
+            3 => 180,
+            6 => -90,
+            8 => 90,
+            default => 0,
+        };
+
+        if ($angle && ($rotated = imagerotate($out, $angle, 0))) {
+            imagedestroy($out);
+            $out = $rotated;
+        }
+
+        return $out;
+    }
+
+    /** ย่อทั้งรูปให้ด้านยาวไม่เกิน $max ไม่ตัดส่วนใด แล้วหมุนรูปเล็กให้ตั้งตรง */
+    protected static function contain(\GdImage $image, int $orientation, int $max): \GdImage
+    {
+        $w = imagesx($image);
+        $h = imagesy($image);
+        $scale = min(1, $max / max($w, $h));
+        $nw = max(1, (int) round($w * $scale));
+        $nh = max(1, (int) round($h * $scale));
+
+        $out = imagecreatetruecolor($nw, $nh);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        imagecopyresampled($out, $image, 0, 0, 0, 0, $nw, $nh, $w, $h);
 
         $angle = match ($orientation) {
             3 => 180,

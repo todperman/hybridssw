@@ -79,10 +79,11 @@ class RaceRegistrationTest extends TestCase
             ->assertSee('วิ่งรวม 4 กม.')
             ->assertSee('images/race/stations/sled_pull.jpg')
             ->assertSee('Sled Push')
-            // ไม่มีเสื้อและเหรียญ กำหนดการแสดงแค่วันแข่ง คำถามที่พบบ่อยซ่อนไว้
+            // ไม่มีเสื้อและเหรียญ กำหนดการเป็นช่วงปล่อยตัวแต่ละประเภท คำถามที่พบบ่อยซ่อนไว้
             ->assertDontSee('เสื้อที่ระลึก')
             ->assertDontSee('เหรียญผู้พิชิต')
-            ->assertSee('รายละเอียดเวลาจะแจ้งให้ทราบอีกครั้ง')
+            ->assertSee('09:00–19:00 น.')
+            ->assertSee('ปล่อยตัวช่วง 16:45–19:00 น.')
             ->assertDontSee('มีคำถาม?')
             ->assertDontSee('#faq', false)
             // เงินรางวัล สถานที่พร้อมแผนที่ และผู้สนับสนุน (ยอดรับรวมซ่อนไว้หลังบ้าน)

@@ -2,6 +2,7 @@
 
 namespace App\Services\Races;
 
+use App\Enums\RaceApplicationKind;
 use App\Filament\Resources\RaceEntries\RaceEntryResource;
 use App\Models\Race;
 use App\Models\RaceAthlete;
@@ -31,8 +32,28 @@ class RaceNotifier
     public function __construct(protected Notifier $notifier) {}
 
     /** 1. สร้างบัญชีนักแข่งเสร็จ */
-    public function accountCreated(User $user, ?Race $race): void
+    public function accountCreated(User $user, ?Race $race, ?RaceApplicationKind $applying = null): void
     {
+        // มาสมัครช่างภาพ/ร้านค้า: ปุ่มพากลับไปกรอกใบสมัครนั้น ไม่ใช่หน้าสมัครแข่ง
+        if ($race && $applying) {
+            $notice = (new RaceNotice(
+                'สร้างบัญชีเรียบร้อย',
+                'บัญชีของคุณพร้อมใช้แล้ว ใช้บัญชีนี้สมัคร'.$applying->label().'ของ '.$race->title().' ติดตามผลพิจารณา และรับ'.$applying->passName(),
+                $race->applicationUrl($applying),
+            ))
+                ->kicker($race->title())
+                ->action('กรอกใบสมัคร'.$applying->label())
+                ->details([
+                    'ชื่อ' => trim($user->first_name.' '.$user->last_name),
+                    'อีเมลเข้าสู่ระบบ' => $user->email,
+                    'เบอร์มือถือ' => $user->phone,
+                ]);
+
+            $this->notifier->deliver($notice, [$user], context: ['user' => $user->id]);
+
+            return;
+        }
+
         $open = $race?->isOpen() ?? false;
         $holdMinutes = max(5, (int) ($race?->hold_minutes ?? 30));
 
@@ -165,6 +186,7 @@ class RaceNotifier
                 $race->editDeadline() ? 'แก้ไขข้อมูลผู้แข่งและรูปโปรไฟล์ได้ถึง '.ThaiDate::shortTime($race->editDeadline()) : null,
                 $race->consentEnabled() ? 'แบบรับทราบความเสี่ยงที่เซ็นแล้วเปิดดูและพิมพ์ได้จากหน้าใบสมัคร' : null,
                 $this->changeRule($race),
+                $race->startWindow($entry->category) ? $race->scheduleNote() : null,
                 'วันแข่งแสดง QR ใน E-ticket ที่จุดรายงานตัว',
             ]);
 
@@ -447,6 +469,7 @@ class RaceNotifier
             'ชื่อทีม' => $entry->team_name,
             'ผู้แข่ง' => $entry->athletes->sortBy('position')->map(fn (RaceAthlete $a) => $a->fullName().$status($a))->values()->all(),
             'วันแข่ง' => ThaiDate::long($race->event_starts_at),
+            'ช่วงปล่อยตัว (ประมาณ)' => $race->startWindowLabel($entry->category),
             'สถานที่' => $race->venue_name,
         ];
     }

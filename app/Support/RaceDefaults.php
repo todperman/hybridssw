@@ -239,13 +239,66 @@ class RaceDefaults
     }
 
     /**
-     * กำหนดการวันงาน เจ้าของงานให้แสดงแค่วันแข่งก่อน รายละเอียดเวลาจะแจ้งภายหลัง (15 ธ.ค. 2569)
-     *
-     * @return array<int, array{time: string, title: string}>
+     * ช่วงปล่อยตัวของแต่ละประเภท ตามที่เจ้าของงานให้มา (16 ธ.ค. 2569) เป็นเวลาประมาณการ
+     * for: youth = ประเภทเด็ก (ทุกแบบ) · 'จำนวนคน:เพศ' = ประเภทผู้ใหญ่ที่ตรงกัน ใช้ผูกแถวกับประเภทในงาน
      */
-    public static function schedule(): array
+    public const SCHEDULE = [
+        ['time' => '09:00', 'end' => '10:00', 'title' => 'ประเภทเด็ก', 'for' => 'youth'],
+        ['time' => '10:00', 'end' => '11:30', 'title' => 'คู่ ชาย', 'for' => '2:male'],
+        ['time' => '11:30', 'end' => '13:00', 'title' => 'คู่ หญิง', 'for' => '2:female'],
+        ['time' => '13:00', 'end' => '14:30', 'title' => 'คู่ ผสม', 'for' => '2:mixed'],
+        ['time' => '14:30', 'end' => '16:45', 'title' => 'เดี่ยว ชาย', 'for' => '1:male'],
+        ['time' => '16:45', 'end' => '19:00', 'title' => 'เดี่ยว หญิง', 'for' => '1:female'],
+    ];
+
+    /**
+     * กำหนดการวันงาน ผูกแต่ละแถวกับประเภทที่มีในงาน (ส่งประเภทมาด้วย) ผู้แข่งจึงเห็นช่วงปล่อยตัวของตัวเอง
+     *
+     * @param  iterable<object>  $categories  RaceCategory หรือแถวจากฐานข้อมูล (id, team_size, gender_rule, max_age)
+     * @return array<int, array{time: string, end: string, title: string, category_ids: array<int, string>}>
+     */
+    public static function schedule(iterable $categories = []): array
     {
-        return [];
+        return self::linkSchedule(array_map(
+            fn (array $row) => ['time' => $row['time'], 'end' => $row['end'], 'title' => $row['title'], 'category_ids' => []],
+            self::SCHEDULE,
+        ), $categories);
+    }
+
+    /**
+     * ผูกแถวกำหนดการตั้งต้น (จับจากชื่อแถว) กับประเภทในงาน แถวที่ผูกไว้แล้วหรือตั้งเองคงเดิม
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  iterable<object>  $categories
+     * @return array<int, array<string, mixed>>
+     */
+    public static function linkSchedule(array $rows, iterable $categories): array
+    {
+        $categories = collect($categories);
+        $templates = collect(self::SCHEDULE)->keyBy('title');
+
+        return array_map(function (array $row) use ($categories, $templates) {
+            $for = $templates[$row['title'] ?? '']['for'] ?? null;
+
+            if ($for === null || filled($row['category_ids'] ?? null)) {
+                return $row;
+            }
+
+            $row['category_ids'] = $categories->filter(function (object $c) use ($for) {
+                $youth = $c->max_age !== null && (int) $c->max_age < 18;
+                $gender = $c->gender_rule instanceof \BackedEnum ? $c->gender_rule->value : (string) $c->gender_rule;
+
+                return $for === 'youth' ? $youth : (! $youth && $for === $c->team_size.':'.$gender);
+            })->map(fn (object $c) => (string) $c->id)->values()->all();
+
+            return $row;
+        }, $rows);
+    }
+
+    /** หมายเหตุใต้กำหนดการ ตามที่เจ้าของงานให้มา (16 ธ.ค. 2569) */
+    public static function scheduleNote(): string
+    {
+        return 'เวลาดังกล่าวเป็นเวลาประมาณการ อาจปรับเปลี่ยนตามจำนวนผู้สมัคร ทีมงานจะยืนยันเวลาปล่อยตัวอีกครั้งทาง SMS และอีเมล';
     }
 
     /** @return array<int, array{q: string, a: string}> */
@@ -431,6 +484,7 @@ MD;
             'stations' => self::stations(),
             'highlights' => self::highlights(),
             'schedule' => self::schedule(),
+            'schedule_note' => self::scheduleNote(),
             'faqs' => self::faqs(),
             'sponsors' => self::sponsors(),
             'rules' => self::rules(),
@@ -441,6 +495,95 @@ MD;
             'consent_guardian_statement' => self::consentGuardianStatement(),
             'consent_hold_hours' => 24,
             'refund_policy' => self::refundPolicy(),
+            'photographer_settings' => self::photographerSettings(),
+            'vendor_settings' => self::vendorSettings(),
         ];
+    }
+
+    /**
+     * รับสมัครช่างภาพ (เจ้าของงานขอ 16 ธ.ค. 2569) ค่าตั้งต้น: ยังไม่เปิดรับ ไม่มีค่าธรรมเนียม ไม่จำกัดจำนวน (ทีมงานคัดเลือกเอง)
+     * สิ่งที่ได้ ข้อตกลง และค่าธรรมเนียมเป็นค่าตัวอย่าง เจ้าของงานต้องตรวจก่อนเปิดรับ
+     *
+     * @return array<string, mixed>
+     */
+    public static function photographerSettings(): array
+    {
+        return [
+            'open' => false,
+            'closes_at' => null,
+            'fee' => 0,
+            'capacity' => null,
+            'pay_days' => 3,
+            'intro' => 'เก็บภาพนักกีฬาทุกสถานีและเส้นชัยของ Hybrid Race ทีมงานคัดเลือกช่างภาพจากผลงาน ได้รับอนุมัติแล้วรับบัตรช่างภาพที่จุดลงทะเบียนในวันงาน',
+            'terms' => self::photographerTerms(),
+            'terms_version' => 1,
+        ];
+    }
+
+    public static function photographerTerms(): string
+    {
+        return <<<'MD'
+- ลงทะเบียนและรับบัตรช่างภาพที่จุดลงทะเบียนตามเวลาที่ทีมงานแจ้ง ติดบัตรให้เห็นชัดตลอดเวลาที่อยู่ในพื้นที่แข่ง
+- ถ่ายภาพได้เฉพาะพื้นที่ที่ทีมงานกำหนด ห้ามเข้าเส้นทางวิ่ง เลนสถานี หรือยืนขวางนักกีฬาและกรรมการ ทำตามคำแนะนำของทีมงานทุกครั้ง
+- ไม่ใช้แฟลชยิงตรงหน้านักกีฬาขณะทำสถานีหรือเข้าเส้นชัย
+- บินโดรนได้เฉพาะผู้ที่ขึ้นทะเบียนโดรนถูกต้องตามกฎหมายและได้รับอนุญาตจากทีมงานก่อนบินทุกครั้ง ห้ามบินเหนือกลุ่มนักกีฬาหรือผู้ชม
+- ผู้จัดงานนำภาพบางส่วนไปใช้ประชาสัมพันธ์งานได้ โดยให้เครดิตชื่อช่างภาพหรือเพจ
+- ขายภาพได้ตามช่องทางที่แจ้งไว้ในใบสมัคร ไม่เผยแพร่ภาพที่ทำให้นักกีฬาเสียหาย และลบภาพเมื่อนักกีฬาเจ้าของภาพร้องขอ
+- บัตรช่างภาพใช้ได้เฉพาะผู้ที่มีชื่อในใบสมัคร โอนให้ผู้อื่นไม่ได้
+- ไม่ปฏิบัติตามข้อตกลง ทีมงานยกเลิกสิทธิ์และเชิญออกจากพื้นที่ได้ทันที โดยไม่คืนค่าธรรมเนียม
+MD;
+    }
+
+    /**
+     * รับสมัครร้านค้าในงาน ค่าตั้งต้น: ยังไม่เปิดรับ แพ็กเกจและราคาเป็นค่าตัวอย่าง เจ้าของงานต้องตั้งราคาจริงก่อนเปิด
+     *
+     * @return array<string, mixed>
+     */
+    public static function vendorSettings(): array
+    {
+        return [
+            'open' => false,
+            'closes_at' => null,
+            'pay_days' => 3,
+            // ราคาบูธตั้งไว้หลังบ้านและใช้เป็นยอดตั้งต้นตอนอนุมัติ เจ้าของงานยังไม่ให้แสดงบนเว็บ (16 ธ.ค. 2569)
+            'show_prices' => false,
+            'intro' => 'พบนักกีฬา ผู้ติดตาม และผู้ชมตลอดวันแข่ง ทีมงานคัดเลือกร้านให้สินค้าหลากหลาย ไม่ซ้ำกันเกินไป ได้รับอนุมัติแล้วชำระค่าบูธออนไลน์เพื่อยืนยันที่',
+            'packages' => [
+                [
+                    'key' => 'standard',
+                    'name' => 'บูธมาตรฐาน',
+                    'size' => 'พื้นที่ 3 × 3 เมตร',
+                    'includes' => 'โต๊ะพับ 1 ตัว เก้าอี้ 2 ตัว ไม่มีไฟฟ้า นำเต็นท์มาเอง',
+                    'price' => 500,
+                    'capacity' => null,
+                    'max_units' => 2,
+                ],
+                [
+                    'key' => 'power',
+                    'name' => 'บูธพร้อมไฟฟ้า',
+                    'size' => 'พื้นที่ 3 × 3 เมตร',
+                    'includes' => 'โต๊ะพับ 1 ตัว เก้าอี้ 2 ตัว ปลั๊กไฟ 1 จุด ไม่เกิน 1,000 วัตต์ นำเต็นท์มาเอง',
+                    'price' => 800,
+                    'capacity' => null,
+                    'max_units' => 2,
+                ],
+            ],
+            'categories' => ['อาหาร', 'เครื่องดื่ม', 'อาหารเสริมและเกลือแร่', 'อุปกรณ์และเสื้อผ้ากีฬา', 'บริการ เช่น นวด กายภาพ', 'อื่น ๆ'],
+            'terms' => self::vendorTerms(),
+            'terms_version' => 1,
+        ];
+    }
+
+    public static function vendorTerms(): string
+    {
+        return <<<'MD'
+- เข้าพื้นที่ตั้งร้านและเก็บร้านตามเวลาที่ทีมงานแจ้ง ห้ามขนของผ่านเส้นทางแข่งระหว่างการแข่งขัน
+- ขายเฉพาะสินค้าที่แจ้งไว้ในใบสมัคร ห้ามขายเครื่องดื่มแอลกอฮอล์ บุหรี่และบุหรี่ไฟฟ้า และสินค้าผิดกฎหมาย
+- รักษาความสะอาดบริเวณร้าน แยกขยะ และนำขยะไปทิ้งที่จุดที่กำหนดก่อนออกจากงาน
+- ใช้ไฟฟ้าไม่เกินที่แจ้งไว้ ร้านที่ใช้แก๊สหรือเตาต้องมีถังดับเพลิงประจำร้าน และตั้งให้ห่างจากผู้คน
+- ตำแหน่งบูธทีมงานเป็นผู้กำหนด ห้ามโอนหรือแบ่งบูธให้ผู้อื่น
+- ชำระค่าบูธแล้วไม่คืนเงิน ยกเว้นผู้จัดยกเลิกงาน คืนเต็มจำนวนตามช่องทางที่ชำระ
+- ไม่ปฏิบัติตามข้อตกลง ทีมงานขอให้ปิดร้านได้ทันที โดยไม่คืนค่าบูธ
+MD;
     }
 }

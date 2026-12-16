@@ -134,8 +134,10 @@
                         $p = $card['price'];
                         $full = $card['remaining'] !== null && $card['remaining'] <= 0;
                         $name = ! $youth && str_starts_with($c->name, $label.' ') ? trim(mb_substr($c->name, mb_strlen($label) + 1)) : $c->name;
+                        $window = $race->startWindowLabel($c);
                         $meta = array_values(array_filter([
                             $youth ? null : $c->description,
+                            $window ? 'ปล่อยตัวช่วง '.$window : null,
                             $prices->count() > 1 && $p['price'] > 0 ? '฿'.number_format($c->perPerson($p['price'])).' ต่อคน' : null,
                             $p['label'] ? $p['label'].($p['until'] ? ' ถึง '.\App\Support\ThaiDate::shortTime($p['until']) : '').($p['left'] !== null ? ' เหลือ '.$p['left'].' '.($c->isTeam() ? 'ทีม' : 'ที่') : '') : null,
                             // ใกล้เต็มบอกแค่ว่าใกล้เต็ม ไม่บอกจำนวนที่เหลือ (จำนวนรับอยู่หลังบ้านเท่านั้น)

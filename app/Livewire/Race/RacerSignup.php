@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Race;
 
+use App\Enums\RaceApplicationKind;
 use App\Enums\UserRole;
 use App\Models\Race;
 use App\Models\User;
@@ -82,20 +83,30 @@ class RacerSignup extends Component
         session()->regenerate();
 
         $race = Race::current();
-        app(RaceNotifier::class)->accountCreated($user, $race);
+        app(RaceNotifier::class)->accountCreated($user, $race, $this->applyingAs());
 
         $fallback = $race && $race->isOpen() ? route('race.register', $race->slug) : route('race.my');
 
         $this->redirectIntended($fallback);
     }
 
+    /** มาจากหน้ารับสมัครช่างภาพหรือร้านค้า (จำหน้าเดิมไว้ใน url.intended) */
+    public function applyingAs(): ?RaceApplicationKind
+    {
+        return RaceApplicationKind::fromIntended();
+    }
+
     public function render()
     {
+        $kind = $this->applyingAs();
+
         return view('livewire.race.racer-signup')->layout('layouts.auth', [
             'eyebrow' => 'Srisawan Hybrid Race',
             'heading' => 'สร้างบัญชี',
-            'headingAccent' => 'แล้วลงสนามกัน',
-            'lead' => 'บัญชีเดียวใช้สมัครได้ทุกครั้งของงานแข่ง ดูใบสมัคร E-ticket และแก้ข้อมูลได้เอง',
+            'headingAccent' => $kind ? 'แล้วสมัคร'.$kind->label() : 'แล้วลงสนามกัน',
+            'lead' => $kind
+                ? 'บัญชีเดียวใช้ติดตามผลพิจารณา ชำระ'.$kind->feeName().' และเปิด'.$kind->passName().'ในวันงาน'
+                : 'บัญชีเดียวใช้สมัครได้ทุกครั้งของงานแข่ง ดูใบสมัคร E-ticket และแก้ข้อมูลได้เอง',
             'altHref' => route('login'),
             'altLabel' => 'มีบัญชีอยู่แล้ว',
             'altCta' => 'เข้าสู่ระบบ',

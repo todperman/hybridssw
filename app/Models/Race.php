@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\RaceApplicationKind;
+use App\Enums\RaceApplicationStatus;
 use App\Enums\RaceEntryStatus;
 use App\Enums\RaceStatus;
 use App\Support\PublicMedia;
@@ -12,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
@@ -69,6 +72,8 @@ class Race extends Model
             'sponsors' => 'array',
             'faqs' => 'array',
             'stations' => 'array',
+            'photographer_settings' => 'array',
+            'vendor_settings' => 'array',
         ];
     }
 
@@ -76,6 +81,21 @@ class Race extends Model
     {
         // แก้เนื้อหากติกาแล้วนับเป็นฉบับใหม่ ผู้สมัครเดิมยังถูกบันทึกว่ายอมรับฉบับก่อน
         static::updating(function (Race $race) {
+            // แก้ข้อตกลงช่างภาพ/ร้านค้าแล้วนับเป็นฉบับใหม่ (ใบเดิมยังบันทึกว่ายอมรับฉบับก่อน)
+            foreach (['photographer_settings', 'vendor_settings'] as $column) {
+                if (! $race->isDirty($column)) {
+                    continue;
+                }
+
+                $old = json_decode((string) $race->getRawOriginal($column), true) ?: [];
+                $new = $race->{$column} ?? [];
+
+                if (($old['terms'] ?? null) !== null && trim((string) ($old['terms'] ?? '')) !== trim((string) ($new['terms'] ?? ''))) {
+                    $new['terms_version'] = (int) ($old['terms_version'] ?? 1) + 1;
+                    $race->{$column} = $new;
+                }
+            }
+
             if ($race->isDirty('rules') && ! $race->isDirty('rules_version')) {
                 $race->rules_version = (int) $race->getOriginal('rules_version') + 1;
             }
@@ -211,6 +231,11 @@ class Race extends Model
         return $this->hasMany(RaceResult::class);
     }
 
+    public function applications(): HasMany
+    {
+        return $this->hasMany(RaceApplication::class);
+    }
+
     public function coupons(): HasMany
     {
         return $this->hasMany(RaceCoupon::class);
@@ -285,6 +310,243 @@ class Race extends Model
         return $prizes;
     }
 
+    /* ---------------- ช่างภาพและร้านค้า (RaceApplication) ---------------- */
+
+    /** @return array<string, mixed> */
+    public function applicationSettings(RaceApplicationKind $kind): array
+    {
+        $defaults = $kind === RaceApplicationKind::Photographer ? RaceDefaults::photographerSettings() : RaceDefaults::vendorSettings();
+        $stored = $kind === RaceApplicationKind::Photographer ? $this->photographer_settings : $this->vendor_settings;
+
+        return array_merge($defaults, ['open' => false], $stored ?? []);
+    }
+
+    public function applicationSetting(RaceApplicationKind $kind, string $key, mixed $default = null): mixed
+    {
+        return $this->applicationSettings($kind)[$key] ?? $default;
+    }
+
+    /** ปิดรับเมื่อ: ตั้งไว้ในหลังบ้าน ไม่งั้นวันก่อนวันงาน */
+    public function applicationsCloseAt(RaceApplicationKind $kind): ?CarbonInterface
+    {
+        $closes = $this->applicationSetting($kind, 'closes_at');
+
+        return filled($closes) ? Carbon::parse($closes) : $this->event_starts_at?->copy()->subDay()->endOfDay();
+    }
+
+    /**
+     * draft (ยังไม่ประกาศ) · closed (ไม่ได้เปิด/เลยวันปิด/จบงาน) · full (ช่างภาพครบ หรือบูธทุกแบบเต็ม) · open
+     */
+    public function applicationState(RaceApplicationKind $kind): string
+    {
+        $closes = $this->applicationsCloseAt($kind);
+        $vendor = $kind === RaceApplicationKind::Vendor;
+
+        if ($this->status === RaceStatus::Draft) {
+            return self::STATE_DRAFT;
+        }
+
+        if (! $this->applicationSetting($kind, 'open')
+            || ($closes && now()->gt($closes))
+            || ($this->event_starts_at && now()->gt($this->event_starts_at))
+            || ($vendor && $this->vendorPackages() === [])) {
+            return self::STATE_CLOSED;
+        }
+
+        $full = $vendor
+            ? collect($this->vendorPackages())->every(fn ($p) => $this->packageRemaining($p['key']) === 0)
+            : $this->photographerRemaining() === 0;
+
+        return $full ? 'full' : self::STATE_OPEN;
+    }
+
+    public function acceptsApplications(RaceApplicationKind $kind): bool
+    {
+        return $this->applicationState($kind) === self::STATE_OPEN;
+    }
+
+    /** ประเภทที่เปิดรับอยู่ตอนนี้ สำหรับลิงก์บนหน้างาน */
+    public function openApplicationKinds(): array
+    {
+        return array_values(array_filter(RaceApplicationKind::cases(), fn (RaceApplicationKind $k) => $this->acceptsApplications($k)));
+    }
+
+    public function applicationUrl(RaceApplicationKind $kind): string
+    {
+        return route('race.apply', [$this->slug, $kind->slug()]);
+    }
+
+    /** ใบที่ได้ที่แล้ว (อนุมัติรอชำระที่ยังไม่เลยกำหนด และยืนยันแล้ว) */
+    public function holdingApplications(RaceApplicationKind $kind): HasMany
+    {
+        return $this->applications()->where('kind', $kind->value)->where(fn ($q) => $q
+            ->where('status', RaceApplicationStatus::Confirmed->value)
+            ->orWhere(fn ($a) => $a->where('status', RaceApplicationStatus::Approved->value)->where('pay_by', '>', now())));
+    }
+
+    public function photographerRemaining(): ?int
+    {
+        $capacity = $this->applicationSetting(RaceApplicationKind::Photographer, 'capacity');
+
+        return filled($capacity) ? max(0, (int) $capacity - $this->holdingApplications(RaceApplicationKind::Photographer)->count()) : null;
+    }
+
+    /** @return array<int, array{key: string, name: string, size: ?string, includes: ?string, price: float, capacity: ?int, max_units: int}> */
+    public function vendorPackages(): array
+    {
+        return collect($this->applicationSetting(RaceApplicationKind::Vendor, 'packages', []))
+            ->filter(fn ($p) => filled($p['key'] ?? null) && filled($p['name'] ?? null))
+            ->map(fn ($p) => [
+                'key' => (string) $p['key'],
+                'name' => (string) $p['name'],
+                'size' => $p['size'] ?? null,
+                'includes' => $p['includes'] ?? null,
+                'price' => (float) ($p['price'] ?? 0),
+                'capacity' => filled($p['capacity'] ?? null) ? (int) $p['capacity'] : null,
+                'max_units' => max(1, (int) ($p['max_units'] ?? 1)),
+            ])
+            ->values()->all();
+    }
+
+    public function vendorPackage(?string $key): ?array
+    {
+        return collect($this->vendorPackages())->firstWhere('key', $key);
+    }
+
+    /** บูธที่เหลือของแพ็กเกจนี้ นับเป็นจำนวนบูธ (ร้านหนึ่งขอได้หลายบูธ) null = ไม่จำกัด */
+    public function packageRemaining(string $key, ?int $exceptId = null): ?int
+    {
+        $package = $this->vendorPackage($key);
+
+        if (! $package || $package['capacity'] === null) {
+            return $package ? null : 0;
+        }
+
+        $taken = (int) $this->holdingApplications(RaceApplicationKind::Vendor)
+            ->where('package_key', $key)
+            ->when($exceptId, fn ($q) => $q->whereKeyNot($exceptId))
+            ->sum('units');
+
+        return max(0, $package['capacity'] - $taken);
+    }
+
+    /** @return array<int, string> */
+    public function vendorCategories(): array
+    {
+        return collect($this->applicationSetting(RaceApplicationKind::Vendor, 'categories', []))->filter()->map(fn ($c) => (string) $c)->values()->all();
+    }
+
+    public function applicationTermsHtml(RaceApplicationKind $kind): string
+    {
+        return self::markdown($this->applicationSetting($kind, 'terms'));
+    }
+
+    /** ราคาบูธแสดงบนเว็บไหม (ปิดไว้: ผู้สมัครเห็นยอดเมื่อทีมงานอนุมัติแล้วเท่านั้น) */
+    public function showsBoothPrices(): bool
+    {
+        return (bool) $this->applicationSetting(RaceApplicationKind::Vendor, 'show_prices', false);
+    }
+
+    /**
+     * กำหนดการวันงานที่จัดรูปแล้ว เรียงตามที่ตั้งไว้ในหลังบ้าน
+     * แถวที่มีเวลาจบเป็นช่วงปล่อยตัวของประเภทที่ผูกไว้ ผู้แข่งประเภทนั้นเห็นช่วงนี้ในใบสมัคร E-ticket และอีเมล
+     *
+     * @return array<int, array{start: string, end: ?string, range: string, title: string, category_ids: array<int, int>}>
+     */
+    public function scheduleRows(): array
+    {
+        return collect($this->schedule ?? [])
+            ->filter(fn ($row) => is_array($row) && (filled($row['time'] ?? null) || filled($row['title'] ?? null)))
+            ->map(function (array $row) {
+                $start = self::clockTime($row['time'] ?? null) ?? trim((string) ($row['time'] ?? ''));
+                $end = self::clockTime($row['end'] ?? null);
+
+                return [
+                    'start' => $start,
+                    'end' => $end,
+                    'range' => $end ? $start.'–'.$end : $start,
+                    'title' => trim((string) ($row['title'] ?? '')),
+                    'category_ids' => collect($row['category_ids'] ?? [])->map(fn ($id) => (int) $id)->filter()->values()->all(),
+                ];
+            })->values()->all();
+    }
+
+    /** ช่วงเวลาทั้งงานจากกำหนดการ เช่น 09:00–19:00 */
+    public function scheduleSpan(): ?string
+    {
+        $rows = collect($this->scheduleRows());
+        $first = $rows->first(fn ($r) => self::clockTime($r['start']) !== null);
+        $last = $rows->reverse()->first(fn ($r) => $r['end'] !== null || self::clockTime($r['start']) !== null);
+
+        if (! $first || ! $last) {
+            return null;
+        }
+
+        $end = $last['end'] ?? $last['start'];
+
+        return $end !== $first['start'] ? $first['start'].'–'.$end : $first['start'];
+    }
+
+    /** หมายเหตุใต้กำหนดการ เช่น เวลาเป็นเวลาประมาณการ */
+    public function scheduleNote(): ?string
+    {
+        $note = trim((string) $this->schedule_note);
+
+        return $note !== '' ? $note : null;
+    }
+
+    /**
+     * ช่วงปล่อยตัวของประเภท (แถวกำหนดการที่ผูกกับประเภทนี้)
+     *
+     * @return array{start: string, end: ?string, range: string, title: string, category_ids: array<int, int>}|null
+     */
+    public function startWindow(RaceCategory|int|null $category): ?array
+    {
+        $id = $category instanceof RaceCategory ? $category->id : $category;
+
+        if (! $id) {
+            return null;
+        }
+
+        return collect($this->scheduleRows())->first(fn ($row) => in_array((int) $id, $row['category_ids'], true));
+    }
+
+    /** ช่วงปล่อยตัวแบบอ่าน เช่น 14:30–16:45 น. */
+    public function startWindowLabel(RaceCategory|int|null $category): ?string
+    {
+        $window = $this->startWindow($category);
+
+        return $window ? $window['range'].' น.' : null;
+    }
+
+    /**
+     * เวลาเริ่ม-จบของช่วงปล่อยตัวในวันงาน (ใช้กับปฏิทิน)
+     *
+     * @return array{0: Carbon, 1: Carbon}|null
+     */
+    public function startWindowTimes(RaceCategory|int|null $category): ?array
+    {
+        $window = $this->startWindow($category);
+
+        if (! $window || ! $window['end'] || ! $this->event_starts_at || self::clockTime($window['start']) === null) {
+            return null;
+        }
+
+        $day = Carbon::instance($this->event_starts_at)->startOfDay();
+
+        return [$day->copy()->setTimeFromTimeString($window['start']), $day->copy()->setTimeFromTimeString($window['end'])];
+    }
+
+    /** "9.00" "09:00" "9:00" → "09:00" อย่างอื่นคืน null */
+    public static function clockTime(mixed $value): ?string
+    {
+        if (! is_string($value) || ! preg_match('/^\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*(น\.?)?\s*$/u', $value, $m)) {
+            return null;
+        }
+
+        return str_pad($m[1], 2, '0', STR_PAD_LEFT).':'.$m[2];
+    }
+
     /**
      * เมนูลัดบนหน้างาน แสดงเฉพาะส่วนที่มีบนหน้า
      *
@@ -297,6 +559,7 @@ class Race extends Model
             ['#format', 'รูปแบบการแข่ง'],
             filled($this->schedule) || $this->event_starts_at ? ['#schedule', 'กำหนดการ'] : null,
             filled($this->venue_name) ? ['#venue', 'สถานที่'] : null,
+            $this->openApplicationKinds() ? ['#join', 'ช่างภาพและร้านค้า'] : null,
             $this->showsFaqs() ? ['#faq', 'คำถามที่พบบ่อย'] : null,
         ]));
     }

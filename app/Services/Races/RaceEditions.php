@@ -37,6 +37,9 @@ class RaceEditions
         foreach (RaceDefaults::categories() as $category) {
             $race->categories()->create($category);
         }
+
+        // กำหนดการตั้งต้นผูกช่วงปล่อยตัวกับประเภทที่เพิ่งสร้าง
+        $race->update(['schedule' => RaceDefaults::linkSchedule($race->schedule ?? [], $race->categories()->get())]);
     }
 
     public function next(Race $from, CarbonInterface $eventStartsAt, ?string $slug = null, ?User $actor = null): Race
@@ -62,6 +65,9 @@ class RaceEditions
                 'registration_opens_at' => null,
                 'registration_closes_at' => null,
                 'edit_deadline_at' => null,
+                // รับสมัครช่างภาพ/ร้านค้าของครั้งใหม่ปิดไว้ก่อน วันปิดรับต้องตั้งใหม่
+                'photographer_settings' => array_merge($from->photographer_settings ?? [], ['open' => false, 'closes_at' => null]),
+                'vendor_settings' => array_merge($from->vendor_settings ?? [], ['open' => false, 'closes_at' => null]),
                 'hero_image' => $this->copyImage($from->hero_image, $slug),
                 'poster_image' => $this->copyImage($from->poster_image, $slug),
                 'share_image' => $this->copyImage($from->share_image, $slug),
@@ -71,6 +77,8 @@ class RaceEditions
             ]);
             $race->save();
 
+            $ids = [];
+
             foreach ($from->categories as $category) {
                 $copy = $category->replicate(['race_id', 'created_at', 'updated_at']);
                 $copy->race_id = $race->id;
@@ -78,6 +86,14 @@ class RaceEditions
                     'until' => filled($t['until'] ?? null) ? $move(Carbon::parse($t['until']))?->toDateTimeString() : null,
                 ]))->all();
                 $copy->save();
+                $ids[$category->id] = (string) $copy->id;
+            }
+
+            // ช่วงปล่อยตัวในกำหนดการชี้ไปประเภทของครั้งใหม่
+            if (filled($race->schedule)) {
+                $race->update(['schedule' => collect($race->schedule)->map(fn (array $row) => array_merge($row, [
+                    'category_ids' => collect($row['category_ids'] ?? [])->map(fn ($id) => $ids[(int) $id] ?? null)->filter()->values()->all(),
+                ]))->all()]);
             }
 
             AuditLog::record('race.next_edition', $race, null, ['from' => $from->id, 'edition' => $edition], null, $actor);

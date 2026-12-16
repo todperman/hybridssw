@@ -1,7 +1,13 @@
 <div x-data="{ showPassword: false }">
+    {{-- มาจากหน้ารับสมัครช่างภาพ/ร้านค้า: เรียกบัญชีตามที่จะสมัคร และพากลับไปกรอกใบสมัครนั้น --}}
+    @php($applying = $this->applyingAs())
     <div class="fade-up">
-        <h2 class="font-display text-3xl font-extrabold heading-th text-ink">สร้างบัญชีนักกีฬา</h2>
-        <p class="mt-2 text-[15px] text-muted">{{ $inviteNote ? 'ใช้เวลาไม่ถึงนาที เติมข้อมูลที่ผู้สมัครกรอกไว้ให้แล้ว ตรวจให้ถูกแล้วตั้งรหัสผ่าน' : 'ใช้เวลาไม่ถึงนาที แล้วไปเลือกประเภทการแข่งต่อได้ทันที' }}</p>
+        <h2 class="font-display text-3xl font-extrabold heading-th text-ink">{{ $applying ? 'สร้างบัญชีเพื่อสมัคร'.$applying->label() : 'สร้างบัญชีนักกีฬา' }}</h2>
+        <p class="mt-2 text-[15px] text-muted">{{ match (true) {
+            (bool) $inviteNote => 'ใช้เวลาไม่ถึงนาที เติมข้อมูลที่ผู้สมัครกรอกไว้ให้แล้ว ตรวจให้ถูกแล้วตั้งรหัสผ่าน',
+            (bool) $applying => 'ใช้เวลาไม่ถึงนาที แล้วกลับไปกรอกใบสมัคร'.$applying->label().'ต่อได้ทันที',
+            default => 'ใช้เวลาไม่ถึงนาที แล้วไปเลือกประเภทการแข่งต่อได้ทันที',
+        } }}</p>
     </div>
 
     @if ($inviteNote)
@@ -75,7 +81,7 @@
 
         <button type="submit" wire:loading.attr="disabled"
                 class="fade-up d-5 mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#041c28] px-6 py-3.5 text-[15px] font-semibold text-white shadow-soft transition hover:bg-brand-dark focus:outline-none focus:ring-4 focus:ring-brand-deep/25 disabled:opacity-60">
-            <span wire:loading.remove wire:target="register">สร้างบัญชีและไปสมัครแข่ง</span>
+            <span wire:loading.remove wire:target="register">{{ $applying ? 'สร้างบัญชีและไปกรอกใบสมัคร'.$applying->label() : 'สร้างบัญชีและไปสมัครแข่ง' }}</span>
             <span wire:loading wire:target="register">กำลังสร้างบัญชี…</span>
         </button>
     </form>

@@ -33,6 +33,18 @@ new class extends Component
 
     public function layout(): array
     {
+        if ($applying = \App\Enums\RaceApplicationKind::fromIntended()) {
+            return [
+                'eyebrow' => 'Srisawan Hybrid Race',
+                'heading' => 'เข้าสู่ระบบ',
+                'headingAccent' => 'แล้วสมัคร'.$applying->label(),
+                'lead' => 'บัญชีเดียวใช้ติดตามผลพิจารณา ชำระ'.$applying->feeName().' และเปิด'.$applying->passName().'ในวันงาน',
+                'altHref' => route('race.signup'),
+                'altLabel' => 'ยังไม่มีบัญชี',
+                'altCta' => 'สร้างบัญชี',
+            ];
+        }
+
         if ($this->fromRace()) {
             return [
                 'eyebrow' => 'Srisawan Hybrid Race',
@@ -161,7 +173,7 @@ new class extends Component
             @if ($this->fromRace())
                 <a href="{{ route('race.signup') }}" wire:navigate class="btn-ghost justify-center px-6 py-3">
                     @svg('lucide-user-plus', 'h-4 w-4', ['stroke-width' => '1.9'])
-                    สร้างบัญชีนักกีฬา
+                    {{ ($applying = \App\Enums\RaceApplicationKind::fromIntended()) ? 'สร้างบัญชีเพื่อสมัคร'.$applying->label() : 'สร้างบัญชีนักกีฬา' }}
                 </a>
             @else
             @if (\App\Support\RegistrationRules::publicRegistrationOpen())

@@ -12,6 +12,7 @@ use App\Filament\Resources\Races\Pages\EditRace;
 use App\Filament\Resources\Races\Pages\ListRaces;
 use App\Models\Race;
 use App\Notifications\RaceNotice;
+use App\Support\RaceDefaults;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -94,7 +95,10 @@ class RaceAdminTest extends TestCase
         $this->assertSame(1, $race->name_change_limit);
         $this->assertFalse($race->show_faqs);
         $this->assertSame('สนามกีฬากลางจังหวัดนครสวรรค์', $race->venue_name);
-        $this->assertSame([], $race->schedule);
+        // ช่วงปล่อยตัวตามที่เจ้าของงานให้มา 16 ธ.ค. 2569 ผูกกับประเภทที่เพิ่งสร้าง
+        $this->assertSame(['09:00', '10:00', '11:30', '13:00', '14:30', '16:45'], array_column($race->schedule, 'time'));
+        $this->assertSame('09:00–10:00 น.', $race->startWindowLabel($this->category($race, 'คู่ เด็ก')));
+        $this->assertSame(RaceDefaults::scheduleNote(), $race->schedule_note);
         $this->assertSame('โรงพยาบาลศรีสวรรค์ นครสวรรค์', $race->sponsors[0]['name']);
         $this->assertTrue($this->category($race, 'คู่ เด็ก')->requiresGuardian());
         $this->assertSame('อายุ 8–14 ปี', $this->category($race, 'เดี่ยว เด็ก')->ageLabel());
