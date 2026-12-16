@@ -53,6 +53,11 @@ class AdminPanelProvider extends PanelProvider
             ])
             // งานประจำวันอยู่บนสุด งานตั้งค่าที่นาน ๆ แตะทีอยู่ล่าง
             ->navigationGroups(['การจอง', 'งานแข่ง', 'คนในระบบ', 'เวลาเปิด', 'ตั้งค่าระบบ'])
+            // คำขอล้มที่เซิร์ฟเวอร์ (ไม่ใช่กรอกผิด ซึ่งขึ้นใต้ช่องเอง) บอกตามสาเหตุ ข้อความเดิมของ Filament ชวนให้ไปตรวจฟอร์ม
+            ->registerErrorNotification('บันทึกไม่สำเร็จ', 'ระบบขัดข้องชั่วคราว ข้อมูลยังไม่ได้บันทึก ลองอีกครั้ง ถ้ายังไม่ได้ให้รีเฟรชหน้า (F5)')
+            ->registerErrorNotification('หน้านี้หมดอายุ', 'อาจเข้าหรือออกจากระบบในแท็บอื่น ข้อมูลยังไม่ได้บันทึก รีเฟรชหน้า (F5) แล้วทำอีกครั้ง', 419)
+            ->registerErrorNotification('ยังไม่ได้เข้าสู่ระบบ', 'ข้อมูลยังไม่ได้บันทึก รีเฟรชหน้า (F5) แล้วเข้าสู่ระบบอีกครั้ง', 401)
+            ->registerErrorNotification('ระบบกำลังอัปเดต', 'ข้อมูลยังไม่ได้บันทึก รอประมาณหนึ่งนาที แล้วบันทึกอีกครั้ง', 503)
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([
