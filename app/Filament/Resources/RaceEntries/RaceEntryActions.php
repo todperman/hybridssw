@@ -23,7 +23,7 @@ use Filament\Notifications\Notification;
 
 /**
  * ปุ่มจัดการใบสมัครแข่ง ใช้ทั้งในตารางและหน้ารายละเอียด ทุกปุ่มเรียก service ตัวเดียวกับหน้าบ้าน
- * เรื่องเงิน (บันทึกรับเงิน ยกเลิก คืนเงิน) เฉพาะผู้ดูแลระบบ · เช็กอินและ BIB เจ้าหน้าที่ทุกคนทำได้ (ใช้หน้างาน)
+ * เรื่องเงิน (บันทึกรับเงิน ยกเลิก คืนเงิน) เฉพาะผู้ดูแลระบบ · เช็กอิน BIB และชื่อทีม เจ้าหน้าที่ทุกคนทำได้ (ใช้หน้างาน)
  */
 class RaceEntryActions
 {
@@ -33,6 +33,7 @@ class RaceEntryActions
         return [
             static::checkIn(),
             static::setBib(),
+            static::renameTeam(),
             static::recordPayment(),
             static::refund(),
             static::resendInvite(),
@@ -79,6 +80,31 @@ class RaceEntryActions
             ->action(function (RaceEntry $record, array $data) {
                 $record->update(['bib' => filled($data['bib']) ? trim($data['bib']) : null]);
                 Notification::make()->title('บันทึก BIB แล้ว')->success()->send();
+            });
+    }
+
+    /** แก้หรือเพิ่มชื่อทีม เจ้าหน้าที่ทุกคนทำได้ทุกเวลา (หน้างานแก้ให้ได้) เปลี่ยนแค่ชื่อทีม ไม่ส่งอีเมล */
+    public static function renameTeam(): Action
+    {
+        return Action::make('renameTeam')
+            ->label(fn (RaceEntry $record) => $record->team_name ? 'แก้ชื่อทีม' : 'ตั้งชื่อทีม')
+            ->icon('heroicon-o-user-group')
+            ->color('gray')
+            ->visible(fn (RaceEntry $record) => $record->category->isTeam()
+                && in_array($record->status, [RaceEntryStatus::PendingPayment, RaceEntryStatus::Confirmed], true))
+            ->modalHeading('ชื่อทีม')
+            ->modalDescription(fn (RaceEntry $record) => $record->athleteNames().' · '.$record->category->name)
+            ->schema([
+                TextInput::make('team_name')->label('ชื่อทีม')->maxLength(RaceRegistrationService::TEAM_NAME_MAX)
+                    ->default(fn (RaceEntry $record) => $record->team_name)
+                    ->helperText('เว้นว่าง = ไม่มีชื่อทีม ผลการแข่งแสดงชื่อผู้แข่งแทน · ผู้สมัครไม่ได้รับอีเมลแจ้ง'),
+            ])
+            ->modalSubmitActionLabel('บันทึกชื่อทีม')
+            ->action(function (RaceEntry $record, array $data) {
+                static::attempt(function () use ($record, $data) {
+                    app(RaceRegistrationService::class)->renameTeam($record, $data['team_name'] ?? null, auth()->user(), byStaff: true);
+                    Notification::make()->title('บันทึกชื่อทีมแล้ว')->success()->send();
+                });
             });
     }
 

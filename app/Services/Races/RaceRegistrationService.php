@@ -38,6 +38,9 @@ class RaceRegistrationService
      */
     public const MAX_UNPAID = 5;
 
+    /** ชื่อทีมยาวได้เท่าที่ช่องตอนสมัครรับ (ตารางผลและจอในงานตัดชื่อที่ยาวกว่านี้) */
+    public const TEAM_NAME_MAX = 40;
+
     public function __construct(protected RaceNotifier $notify, protected RaceConsentService $consents) {}
 
     /**
@@ -426,6 +429,54 @@ class RaceRegistrationService
         }
 
         return $athlete;
+    }
+
+    /**
+     * แก้หรือเพิ่มชื่อทีม (ประเภทคู่) เว้นว่าง = ไม่มีชื่อทีม แสดงชื่อผู้แข่งแทน
+     * ผู้สมัครแก้เองได้ถึงวันปิดแก้ข้อมูลเหมือนข้อมูลผู้แข่ง · ทีมงาน ($byStaff) แก้ได้ทุกเวลา รวมวันงาน
+     * แก้แค่ชื่อทีม ไม่แตะสถานะ การชำระ BIB หรือกลุ่มอายุ และไม่ส่งอีเมล
+     */
+    public function renameTeam(RaceEntry $entry, ?string $name, User $actor, bool $byStaff = false): RaceEntry
+    {
+        $entry->loadMissing('race', 'category');
+
+        if (! $entry->category->isTeam()) {
+            throw new RaceException('ประเภทนี้ไม่มีชื่อทีม');
+        }
+
+        if (! in_array($entry->status, [RaceEntryStatus::PendingPayment, RaceEntryStatus::Confirmed], true)) {
+            throw new RaceException('ใบสมัครนี้แก้ชื่อทีมไม่ได้แล้ว');
+        }
+
+        if (! $byStaff) {
+            if (! $entry->isOwnedBy($actor)) {
+                throw new RaceException('เฉพาะผู้สมัครแก้ชื่อทีมได้');
+            }
+
+            if (! $entry->canEditDetails()) {
+                throw new RaceException('เลยวันปิดแก้ไขข้อมูลแล้ว ติดต่อทีมงานถ้าต้องการเปลี่ยนชื่อทีม');
+            }
+        }
+
+        $name = preg_replace('/\s+/u', ' ', trim((string) $name));
+        $name = $name === '' ? null : $name;
+
+        if ($name !== null && mb_strlen($name) > self::TEAM_NAME_MAX) {
+            throw new RaceException('ชื่อทีมยาวได้ไม่เกิน '.self::TEAM_NAME_MAX.' ตัวอักษร');
+        }
+
+        $old = $entry->team_name;
+
+        if ($name === $old) {
+            return $entry;
+        }
+
+        $entry->forceFill(['team_name' => $name])->save();
+
+        AuditLog::record('race_entry.team_renamed', $entry, ['team_name' => $old], ['team_name' => $name],
+            'ชื่อทีม: '.($old ?? 'ไม่มี').' → '.($name ?? 'ไม่มี'), $actor);
+
+        return $entry;
     }
 
     /** ชื่อ-นามสกุลแบบเทียบได้ ไม่สนช่องว่างเกินและตัวพิมพ์ */

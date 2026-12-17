@@ -188,6 +188,39 @@
                     <span class="text-[12.5px] text-muted">แก้ไขได้ถึง {{ \App\Support\ThaiDate::shortTime($race->editDeadline()) }}</span>
                 @endif
             </div>
+            {{-- ชื่อทีม (ประเภทคู่): ผู้สมัครแก้หรือเพิ่มได้ถึงวันปิดแก้ข้อมูล หลังจากนั้นติดต่อทีมงาน --}}
+            @if ($e->category->isTeam() && ($e->team_name || $this->canRenameTeam()))
+                <div class="border-b border-line p-5" wire:key="team-name">
+                    @if ($editingTeam)
+                        <form wire:submit="saveTeam" class="space-y-3">
+                            <div class="field">
+                                <input wire:model="teamName" id="teamName" type="text" maxlength="{{ \App\Services\Races\RaceRegistrationService::TEAM_NAME_MAX }}" placeholder=" " class="peer field-input" autofocus>
+                                <label for="teamName" class="field-label">ชื่อทีม (เว้นว่างได้ · แสดงคู่กับรายชื่อในผลการแข่ง)</label>
+                                @error('teamName') <p class="field-error">{{ $message }}</p> @enderror
+                            </div>
+                            <div class="flex justify-end gap-2">
+                                <button type="button" wire:click="cancelTeam" class="btn-ghost">ยกเลิก</button>
+                                <button type="submit" class="btn-primary">บันทึกชื่อทีม</button>
+                            </div>
+                        </form>
+                    @else
+                        <div class="flex items-center gap-3.5">
+                            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-mist text-brand-deep">@svg('lucide-users', 'h-5 w-5')</span>
+                            <div class="min-w-0 flex-1">
+                                <p class="text-[12.5px] text-muted">ชื่อทีม</p>
+                                @if ($e->team_name)
+                                    <p class="break-words font-display text-[16px] font-bold text-ink">{{ $e->team_name }}</p>
+                                @else
+                                    <p class="text-[14.5px] text-muted">ยังไม่ได้ตั้ง ผลการแข่งจะแสดงชื่อผู้แข่งแทน</p>
+                                @endif
+                            </div>
+                            @if ($this->canRenameTeam())
+                                <button type="button" wire:click="editTeam" class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13.5px] font-medium text-brand-deep hover:bg-mist">@svg('lucide-pencil', 'h-3.5 w-3.5') {{ $e->team_name ? 'แก้ไข' : 'ตั้งชื่อทีม' }}</button>
+                            @endif
+                        </div>
+                    @endif
+                </div>
+            @endif
             <div class="divide-y divide-line">
                 @foreach ($e->athletes->sortBy('position') as $a)
                     <div class="p-5" wire:key="ath-{{ $a->id }}">

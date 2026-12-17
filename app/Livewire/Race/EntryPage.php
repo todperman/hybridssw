@@ -61,6 +61,11 @@ class EntryPage extends Component
     /** กดเอารูปเดิมออก */
     public bool $dropPhoto = false;
 
+    /** กำลังแก้ชื่อทีม และค่าในช่อง */
+    public bool $editingTeam = false;
+
+    public string $teamName = '';
+
     /** ผู้แข่งที่กำลังเซ็นแบบยินยอมในหน้านี้ (id) และค่าในฟอร์ม */
     public ?int $signing = null;
 
@@ -347,6 +352,54 @@ class EntryPage extends Component
 
         $this->editing = null;
         $this->flash = 'บันทึกข้อมูลของ '.$athlete->first_name.' แล้ว';
+        unset($this->entry);
+    }
+
+    /** ผู้สมัครแก้หรือเพิ่มชื่อทีมได้ถึงวันปิดแก้ข้อมูล (ประเภทคู่เท่านั้น) */
+    public function canRenameTeam(): bool
+    {
+        return $this->entry->category->isTeam() && $this->isPayer() && $this->entry->canEditDetails();
+    }
+
+    public function editTeam(): void
+    {
+        if (! $this->canRenameTeam()) {
+            return;
+        }
+
+        $this->editingTeam = true;
+        $this->teamName = (string) $this->entry->team_name;
+        $this->resetValidation('teamName');
+    }
+
+    public function cancelTeam(): void
+    {
+        $this->editingTeam = false;
+        $this->teamName = '';
+        $this->resetValidation('teamName');
+    }
+
+    public function saveTeam(RaceRegistrationService $races): void
+    {
+        if (! $this->canRenameTeam()) {
+            $this->cancelTeam();
+
+            return;
+        }
+
+        $this->validate(['teamName' => ['nullable', 'string', 'max:'.RaceRegistrationService::TEAM_NAME_MAX]], [], ['teamName' => 'ชื่อทีม']);
+
+        try {
+            $entry = $races->renameTeam($this->entry, $this->teamName, Auth::user());
+        } catch (RaceException $e) {
+            $this->addError('teamName', $e->getMessage());
+
+            return;
+        }
+
+        $this->editingTeam = false;
+        $this->teamName = '';
+        $this->flash = $entry->team_name ? 'บันทึกชื่อทีม "'.$entry->team_name.'" แล้ว' : 'เอาชื่อทีมออกแล้ว ผลการแข่งแสดงชื่อผู้แข่งแทน';
         unset($this->entry);
     }
 
