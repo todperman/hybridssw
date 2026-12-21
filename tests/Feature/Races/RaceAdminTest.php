@@ -109,6 +109,38 @@ class RaceAdminTest extends TestCase
     }
 
     #[Test]
+    public function station_distances_follow_the_owners_station_board_and_deploying_fixes_farmers_carry_on_live_races(): void
+    {
+        // ภาพสถานีที่เจ้าของงานส่งมา 19 ธ.ค. 2569
+        $poster = ['SkiErg' => '500 ม.', 'Sled Push' => '25 ม.', 'Sled Pull' => '25 ม.', 'Burpee Broad Jump' => '40 ม.',
+            'Row' => '500 ม.', 'Farmers Carry' => '100 ม.', 'Sandbag Lunge' => '50 ม.', 'Wall Ball' => '50 ครั้ง'];
+        $this->assertSame($poster, array_column(RaceDefaults::stations(), 'spec', 'name'));
+        $this->assertStringContainsString('Farmers Carry 100 ม.', RaceDefaults::rules());
+
+        // งานที่สร้างไว้ก่อนแก้ยังเก็บ 500 ม. ทั้งในรายการสถานีและในกติกา
+        $live = $this->makeRace();
+        $old = array_map(fn ($s) => $s['key'] === 'farmers' ? ['spec' => '500 ม.'] + $s : $s, $live->stations);
+        $live->update(['stations' => $old, 'rules' => str_replace('Farmers Carry 100 ม.', 'Farmers Carry 500 ม.', $live->rules)]);
+        $version = $live->fresh()->rules_version;
+
+        // งานที่ทีมงานตั้งระยะเองแล้ว ไม่แตะ
+        $custom = $this->makeRace(['slug' => 'custom-race']);
+        $custom->update(['stations' => array_map(fn ($s) => $s['key'] === 'farmers' ? ['spec' => '200 ม.'] + $s : $s, $custom->stations)]);
+        $customBefore = $custom->fresh()->only(['stations', 'rules', 'rules_version']);
+
+        (require database_path('migrations/2026_12_19_100000_race_farmers_carry_100m.php'))->up();
+
+        $live->refresh();
+        $this->assertSame($poster, array_column($live->stationList(), 'spec', 'name'));
+        $this->assertStringContainsString('Farmers Carry 100 ม.', $live->rules);
+        $this->assertStringNotContainsString('Farmers Carry 500 ม.', $live->rules);
+        $this->assertSame($version + 1, $live->rules_version);
+        $this->assertSame($customBefore, $custom->fresh()->only(['stations', 'rules', 'rules_version']));
+
+        $this->get('/race/'.$live->slug)->assertOk()->assertSee('100 ม.');
+    }
+
+    #[Test]
     public function editing_the_rules_starts_a_new_version(): void
     {
         $race = $this->makeRace();

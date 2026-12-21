@@ -80,9 +80,10 @@ class RaceDefaults
         $keys = ['ski', 'sled_push', 'sled_pull', 'burpee', 'row', 'farmers', 'lunge', 'wall_ball'];
 
         // ระยะของแต่ละสถานีตามโปสเตอร์ครั้งที่ 1 (แบบครึ่งระยะ วิ่งช่วงละ 500 ม.) เจ้าของงานให้มา 14 ธ.ค. 2569
+        // Farmers Carry 100 ม. ตามภาพสถานีที่เจ้าของงานส่งมา 19 ธ.ค. (เดิมพิมพ์ 500 ม.)
         $specs = [
             'ski' => '500 ม.', 'sled_push' => '25 ม.', 'sled_pull' => '25 ม.', 'burpee' => '40 ม.',
-            'row' => '500 ม.', 'farmers' => '500 ม.', 'lunge' => '50 ม.', 'wall_ball' => '50 ครั้ง',
+            'row' => '500 ม.', 'farmers' => '100 ม.', 'lunge' => '50 ม.', 'wall_ball' => '50 ครั้ง',
         ];
 
         return collect(TrainingStations::ALL)->values()->map(function (array $s, int $i) use ($keys, $specs) {
@@ -320,7 +321,7 @@ class RaceDefaults
 ## 1. รูปแบบการแข่งขัน
 
 - วิ่ง 500 เมตรก่อนเข้าแต่ละสถานี สลับกับสถานีออกกำลังกาย 8 สถานี รวมวิ่ง 8 ช่วง ระยะวิ่งรวม 4 กิโลเมตร
-- ลำดับ: วิ่ง → SkiErg 500 ม. → วิ่ง → Sled Push 25 ม. → วิ่ง → Sled Pull 25 ม. → วิ่ง → Burpee Broad Jump 40 ม. → วิ่ง → Row 500 ม. → วิ่ง → Farmers Carry 500 ม. → วิ่ง → Sandbag Lunge 50 ม. → วิ่ง → Wall Ball 50 ครั้ง → เส้นชัย
+- ลำดับ: วิ่ง → SkiErg 500 ม. → วิ่ง → Sled Push 25 ม. → วิ่ง → Sled Pull 25 ม. → วิ่ง → Burpee Broad Jump 40 ม. → วิ่ง → Row 500 ม. → วิ่ง → Farmers Carry 100 ม. → วิ่ง → Sandbag Lunge 50 ม. → วิ่ง → Wall Ball 50 ครั้ง → เส้นชัย
 - เวลาเริ่มนับตั้งแต่ปล่อยตัวจนข้ามเส้นชัย รวมเวลาวิ่ง เวลาในสถานี และเวลาในโซนเปลี่ยนผ่านทั้งหมด
 - ระยะและเส้นทางวิ่งอาจปรับตามพื้นที่จัดงาน ทีมงานจะแจ้งแผนผังสนามก่อนวันงาน
 
