@@ -8,6 +8,7 @@ use App\Http\Controllers\PayoutStatementController;
 use App\Http\Controllers\PublicPageController;
 use App\Http\Controllers\RaceApplicationReturnController;
 use App\Http\Controllers\RaceConsentController;
+use App\Http\Controllers\RaceCouponCardsController;
 use App\Http\Controllers\RaceOmiseReturnController;
 use App\Http\Controllers\RacePageController;
 use App\Http\Controllers\RacePhotoPreviewController;
@@ -152,6 +153,9 @@ Route::view('profile', 'profile')->middleware(['auth'])->name('profile');
 // คู่มือการใช้งาน เนื้อหาตามบทบาท ดึงกติกาจริงจากการตั้งค่า
 Route::get('guide', GuideController::class)->middleware(['auth'])->name('guide');
 Route::get('guide.pdf', GuidePdfController::class)->middleware(['auth'])->name('guide.pdf');
+
+// บัตรโค้ดส่วนลดสำหรับพิมพ์แจก (ผู้ดูแลระบบ ตรวจใน controller) เปิดจากหน้าชุดโค้ดในหลังบ้าน
+Route::get('print/race-coupons/{batch}', RaceCouponCardsController::class)->middleware(['auth'])->name('race-coupon-cards');
 
 // ใบสรุปจ่ายส่วนแบ่ง (PDF) แอดมินเปิดจากหน้าส่วนแบ่ง เทรนเนอร์เปิดจากหน้ารายได้
 Route::get('payouts/{trainer}/{month}/statement.pdf', PayoutStatementController::class)->middleware(['auth'])->name('payouts.statement');

@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\RaceEntryStatus;
 use App\Exceptions\RaceException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -50,7 +49,13 @@ class RaceCoupon extends Model
     {
         $code = self::normalize($code);
 
-        return $code === '' ? null : static::where('code', $code)->first();
+        if ($code === '') {
+            return null;
+        }
+
+        // โค้ดจากชุดพิมพ์มีขีด (HR1-7KQ4-M9XP) คนมักพิมพ์ไม่ใส่ขีด หรือใส่ขีดกับโค้ดที่ไม่มี
+        return static::where('code', $code)->first()
+            ?? static::whereRaw("REPLACE(code, '-', '') = ?", [str_replace('-', '', $code)])->first();
     }
 
     public function race(): BelongsTo
@@ -58,17 +63,51 @@ class RaceCoupon extends Model
         return $this->belongsTo(Race::class);
     }
 
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(RaceCouponBatch::class, 'race_coupon_batch_id');
+    }
+
     public function entries(): HasMany
     {
         return $this->hasMany(RaceEntry::class);
     }
 
+    /** ใบสมัครที่ใช้โค้ดนี้และยังถือที่อยู่ ใบที่หมดเวลาหรือยกเลิกไม่นับ */
+    public function holdingEntries(): HasMany
+    {
+        return $this->hasMany(RaceEntry::class)->holdingPlace()->latest('id');
+    }
+
     public function usedCount(): int
     {
-        return $this->entries()->where(function ($q) {
-            $q->where('status', RaceEntryStatus::Confirmed->value)
-                ->orWhere(fn ($q) => $q->where('status', RaceEntryStatus::PendingPayment->value)->where('hold_expires_at', '>', now()));
-        })->count();
+        return $this->relationLoaded('holdingEntries') ? $this->holdingEntries->count() : $this->holdingEntries()->count();
+    }
+
+    /**
+     * สถานะของโค้ดใช้ครั้งเดียว สำหรับรายการในหลังบ้านและไฟล์ที่ดาวน์โหลด
+     *
+     * @return array{label: string, color: string, entry: ?RaceEntry}
+     */
+    public function useState(): array
+    {
+        $entry = $this->relationLoaded('holdingEntries') ? $this->holdingEntries->first() : $this->holdingEntries()->first();
+
+        return match (true) {
+            $entry?->isConfirmed() => ['label' => 'ใช้แล้ว', 'color' => 'success', 'entry' => $entry],
+            $entry !== null => ['label' => 'กันที่ไว้ รอชำระหรือรอเซ็น', 'color' => 'warning', 'entry' => $entry],
+            ! $this->is_active => ['label' => 'ปิดใช้', 'color' => 'danger', 'entry' => null],
+            $this->expires_at?->isPast() => ['label' => 'หมดอายุ', 'color' => 'danger', 'entry' => null],
+            default => ['label' => 'ยังไม่ใช้', 'color' => 'gray', 'entry' => null],
+        };
+    }
+
+    /** ลิงก์สมัครที่ใส่โค้ดให้แล้ว (QR บนบัตร) */
+    public function signupUrl(): ?string
+    {
+        $race = $this->race;
+
+        return $race ? route('race.register', ['slug' => $race->slug, 'code' => $this->code]) : null;
     }
 
     public function isLive(): bool

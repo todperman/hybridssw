@@ -8,6 +8,7 @@ use App\Models\Race;
 use App\Models\RaceAthlete;
 use App\Models\RaceCategory;
 use App\Models\RaceConsent;
+use App\Models\RaceCoupon;
 use App\Models\RaceEntry;
 use App\Services\Races\RaceRegistrationService;
 use App\Support\RaceAthleteForm;
@@ -15,6 +16,7 @@ use App\Support\RaceAthletePhoto;
 use App\Support\RaceConsentForm;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -53,6 +55,10 @@ class Registration extends Component
 
     public string $couponCode = '';
 
+    /** โค้ดจากลิงก์หรือ QR บนบัตร (?code=) ใส่ให้ในช่องโค้ดตั้งแต่เปิดหน้า */
+    #[Url(as: 'code')]
+    public ?string $linkCode = null;
+
     public ?string $appliedCoupon = null;
 
     public ?string $couponError = null;
@@ -85,6 +91,12 @@ class Registration extends Component
 
         $this->forMe = true;
         $this->athletes = [$this->prefill(), $this->blankAthlete()];
+
+        if (filled($this->linkCode)) {
+            $this->linkCode = RaceCoupon::normalize($this->linkCode);
+            $this->couponCode = $this->linkCode;
+            $this->appliedCoupon = $this->linkCode;
+        }
 
         if ($this->categoryId && ($c = $this->categories->firstWhere('id', $this->categoryId)) && ! $c->isFull()) {
             $this->step = 2;
@@ -473,6 +485,9 @@ class Registration extends Component
         $this->js('window.scrollTo({ top: 0, behavior: "smooth" })');
     }
 
+    /** ลองโค้ดผิดได้กี่ครั้งต่อ 10 นาที กันการสุ่มเดาโค้ดฟรี */
+    public const COUPON_ATTEMPTS = 10;
+
     public function applyCoupon(): void
     {
         $this->couponError = null;
@@ -482,10 +497,19 @@ class Registration extends Component
             return;
         }
 
+        $key = 'race-coupon:'.Auth::id();
+
+        if (RateLimiter::tooManyAttempts($key, self::COUPON_ATTEMPTS)) {
+            $this->couponError = 'ลองโค้ดไม่ถูกหลายครั้งเกินไป รออีก '.max(1, (int) ceil(RateLimiter::availableIn($key) / 60)).' นาทีแล้วลองใหม่';
+
+            return;
+        }
+
         try {
             app(RaceRegistrationService::class)->quote($this->category, $code);
             $this->appliedCoupon = $code;
         } catch (RaceException $e) {
+            RateLimiter::hit($key, 600);
             $this->couponError = $e->getMessage();
         }
 
@@ -497,7 +521,35 @@ class Registration extends Component
         $this->appliedCoupon = null;
         $this->couponCode = '';
         $this->couponError = null;
-        unset($this->quote);
+        $this->linkCode = null;
+        unset($this->quote, $this->linkCoupon);
+    }
+
+    /**
+     * โค้ดที่มากับลิงก์ บอกตั้งแต่ขั้นเลือกประเภทว่าใช้ได้หรือไม่ (ตรวจกับประเภทจริงอีกครั้งในขั้นยืนยัน)
+     *
+     * @return array{code: string, ok: bool, text: string}|null
+     */
+    #[Computed]
+    public function linkCoupon(): ?array
+    {
+        if (blank($this->linkCode)) {
+            return null;
+        }
+
+        $coupon = RaceCoupon::findByCode($this->linkCode);
+        $code = $coupon?->code ?? $this->linkCode;
+
+        return match (true) {
+            ! $coupon => ['code' => $code, 'ok' => false, 'text' => 'ไม่พบโค้ดนี้ ตรวจโค้ดบนบัตรอีกครั้ง หรือสมัครแบบไม่ใช้โค้ด'],
+            $coupon->race_id !== null && $coupon->race_id !== $this->race->id => ['code' => $code, 'ok' => false, 'text' => 'โค้ดนี้ใช้กับงานแข่งครั้งนี้ไม่ได้'],
+            ! $coupon->isLive() => ['code' => $code, 'ok' => false, 'text' => 'โค้ดนี้หมดอายุหรือยังไม่เปิดใช้'],
+            $coupon->max_uses !== null && $coupon->usedCount() >= $coupon->max_uses => ['code' => $code, 'ok' => false, 'text' => 'โค้ดนี้ถูกใช้ไปแล้ว'],
+            default => ['code' => $code, 'ok' => true, 'text' => ($coupon->type === RaceCoupon::TYPE_PERCENT && (float) $coupon->value >= 100
+                ? 'สมัครฟรี 1 ใบ ระบบใส่โค้ดให้แล้ว เลือกประเภทแล้วกรอกข้อมูลได้เลย'
+                : $coupon->discountLabel().' ระบบใส่โค้ดให้แล้ว หักในขั้นยืนยัน')
+                .(filled($coupon->category_ids) ? ' · ใช้ได้กับ '.RaceCategory::whereIn('id', $coupon->category_ids)->orderBy('sort_order')->pluck('name')->implode(', ') : '')],
+        };
     }
 
     public function submit(RaceRegistrationService $service): void

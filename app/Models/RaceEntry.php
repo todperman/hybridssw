@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PaymentStatus;
 use App\Enums\RaceEntryStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -158,6 +159,13 @@ class RaceEntry extends Model
     public function holdsPlace(): bool
     {
         return $this->isConfirmed() || ($this->isPending() && $this->hold_expires_at?->isFuture());
+    }
+
+    /** ใบที่ยังถือที่อยู่ (เงื่อนไขเดียวกับ holdsPlace ในรูปคำค้น) ใช้นับโค้ดส่วนลดที่ถูกใช้ */
+    public function scopeHoldingPlace(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->where('status', RaceEntryStatus::Confirmed->value)
+            ->orWhere(fn (Builder $q) => $q->where('status', RaceEntryStatus::PendingPayment->value)->where('hold_expires_at', '>', now())));
     }
 
     /** ชำระได้เมื่อยังกันที่อยู่ และผู้แข่งทุกคนเซ็นแบบรับทราบความเสี่ยงครบแล้ว */

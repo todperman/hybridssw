@@ -121,11 +121,12 @@ class RaceCouponResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
-            ->modifyQueryUsing(fn ($query) => $query->with('race'))
+            ->modifyQueryUsing(fn ($query) => $query->with(['race', 'batch', 'holdingEntries']))
             ->columns([
                 TextColumn::make('code')->label('โค้ด')->badge()->color('gray')->copyable()->copyMessage('คัดลอกโค้ดแล้ว')->searchable(),
                 TextColumn::make('name')->label('แคมเปญ')->searchable()
-                    ->description(fn (RaceCoupon $r) => ($r->race ? $r->race->title() : 'ทุกงาน').(filled($r->category_ids) ? ' · '.count($r->category_ids).' ประเภท' : '')),
+                    ->description(fn (RaceCoupon $r) => ($r->race ? $r->race->title() : 'ทุกงาน').(filled($r->category_ids) ? ' · '.count($r->category_ids).' ประเภท' : '')
+                        .($r->batch ? ' · ใบที่ '.$r->serial.($r->recipient ? ' · ให้ '.$r->recipient : '') : '')),
                 TextColumn::make('value')->label('ส่วนลด')->formatStateUsing(fn (RaceCoupon $r) => $r->discountLabel()),
                 TextColumn::make('uses')->label('ใช้แล้ว')->state(fn (RaceCoupon $r) => $r->usedCount().($r->max_uses ? ' / '.$r->max_uses : '')),
                 TextColumn::make('expires_at')->label('หมดอายุ')->dateTime('d/m/Y H:i')->placeholder('ไม่หมดอายุ')->sortable()

@@ -42,6 +42,22 @@
                 </div>
             @endif
 
+            {{-- มาจาก QR หรือลิงก์บนบัตรโค้ด: บอกตั้งแต่ขั้นแรกว่าโค้ดใช้ได้ไหม --}}
+            @if ($step === 1 && ($link = $this->linkCoupon))
+                <div @class([
+                    'mb-6 flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-[14.5px]',
+                    'border-emerald-200 bg-emerald-50/80 text-emerald-900' => $link['ok'],
+                    'border-amber-200 bg-amber-50/80 text-amber-900' => ! $link['ok'],
+                ]) role="status">
+                    @svg($link['ok'] ? 'lucide-ticket-check' : 'lucide-ticket-x', 'mt-0.5 h-5 w-5 shrink-0')
+                    <div class="min-w-0">
+                        <p class="font-semibold">โค้ด <span class="font-mono tracking-wide">{{ $link['code'] }}</span></p>
+                        <p class="mt-0.5">{{ $link['text'] }}</p>
+                    </div>
+                    <button type="button" wire:click="removeCoupon" class="ms-auto shrink-0 text-[13.5px] font-medium underline">ไม่ใช้โค้ด</button>
+                </div>
+            @endif
+
             {{-- ใบที่สมัครไว้แต่ยังไม่เสร็จ: สมัครใบใหม่ต่อได้ แต่บอกให้รู้ว่ายังมีใบรอเซ็นหรือรอชำระ --}}
             @if ($step === 1 && $this->unpaidEntries->isNotEmpty())
                 <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3.5">
