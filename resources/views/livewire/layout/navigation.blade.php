@@ -48,6 +48,11 @@ new class extends Component
             }
         }
 
+        // คนที่สมัครแข่งไว้ด้วยบัญชีเดียวกัน กลับไปดูใบสมัครและ E-ticket ได้ (หน้างานแข่งใช้เลย์เอาต์ของตัวเอง จึงไม่ใช้ wire:navigate)
+        if ($user && ! $user->role?->canAccessAdminPanel() && $user->hasRaceEntries()) {
+            $links[] = ['url' => route('race.my'), 'label' => 'งานแข่ง', 'icon' => 'trophy'];
+        }
+
         if ($user?->role?->canAccessAdminPanel()) {
             $links[] = ['url' => url('/admin'), 'label' => 'ตั้งค่าระบบ', 'icon' => 'settings'];
         }

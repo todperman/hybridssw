@@ -66,5 +66,32 @@
             </div>
             @endif
         @endforelse
+
+        {{-- บัญชีเดียวกันใช้จองยิมได้ ไม่ต้องสมัครใหม่ (เทรนเนอร์และเจ้าหน้าที่มีหน้าของตัวเองอยู่แล้ว) --}}
+        @php($me = auth()->user())
+        @if (! $me->trainer && ! $me->role?->canAccessAdminPanel())
+            @php($gym = $me->member)
+            <section class="card mt-8 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex min-w-0 items-start gap-3.5">
+                    <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-dark text-white">@svg('lucide-dumbbell', 'h-5 w-5')</span>
+                    <div class="min-w-0">
+                        <p class="font-display text-[17px] font-bold text-ink">
+                            {{ ! $gym ? 'จองยิมด้วยบัญชีนี้' : ($gym->awaitsApproval() ? 'รออนุมัติสมาชิกยิม' : 'เทรนต่อที่ยิม') }}
+                        </p>
+                        <p class="mt-0.5 text-[14px] text-muted">
+                            @if (! $gym)
+                                ใช้ทั้งยิมเป็นรายชั่วโมง มากันได้ 1–6 คน มี Trainer ดูแล ไม่ต้องสมัครบัญชีใหม่
+                            @elseif ($gym->awaitsApproval())
+                                เจ้าหน้าที่กำลังตรวจข้อมูล อนุมัติแล้วระบบแจ้งทางอีเมล
+                            @else
+                                ซ้อมก่อนวันแข่งได้ เลือกวันเวลาที่ว่างแล้วจองเลย
+                            @endif
+                        </p>
+                    </div>
+                </div>
+                <a href="{{ ! $gym ? route('member.join') : route($gym->awaitsApproval() ? 'member.pending' : 'member.book') }}"
+                   class="btn-primary shrink-0 justify-center">{{ ! $gym ? 'เริ่มใช้ยิม' : ($gym->awaitsApproval() ? 'ดูสถานะ' : 'จองยิม') }}</a>
+            </section>
+        @endif
     </div>
 </div>

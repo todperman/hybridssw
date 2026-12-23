@@ -1,6 +1,8 @@
 {{-- เลย์เอาต์ของงานแข่ง: แถบหัวสีเข้ม เมนูของงาน และท้ายหน้าที่มีข้อมูลติดต่อครบ (หน้าสาธารณะ + หน้าของผู้สมัคร) --}}
 @php($race ??= null)
 @php($title ??= $race?->title() ?? 'Srisawan Hybrid Race')
+{{-- บัญชีเดียวกันใช้ฝั่งยิมได้ เทรนเนอร์ไปหน้าของเทรนเนอร์ ที่เหลือไปหน้าจอง (ยังไม่เป็นสมาชิก ระบบพาไปหน้าเริ่มใช้ยิม) --}}
+@php($gymUrl = auth()->user()?->trainer ? route('dashboard') : route('member.book'))
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
@@ -36,6 +38,9 @@
 
                     <div class="flex shrink-0 items-center gap-2">
                         @auth
+                            @if (! auth()->user()->role?->canAccessAdminPanel())
+                                <a href="{{ $gymUrl }}" class="hidden whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium text-white/85 hover:bg-white/10 md:inline-flex">จองยิม</a>
+                            @endif
                             <a href="{{ route('race.my') }}" class="hidden whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium text-white/85 hover:bg-white/10 sm:inline-flex">งานแข่งของฉัน</a>
                             <form method="POST" action="{{ route('race.logout') }}" class="hidden sm:block">
                                 @csrf
@@ -62,6 +67,9 @@
                         @endif
                         @auth
                             <a href="{{ route('race.my') }}" class="rounded-xl px-3 py-2.5 text-white/85 hover:bg-white/10">งานแข่งของฉัน</a>
+                            @if (! auth()->user()->role?->canAccessAdminPanel())
+                                <a href="{{ $gymUrl }}" class="rounded-xl px-3 py-2.5 text-white/85 hover:bg-white/10">จองยิมด้วยบัญชีนี้</a>
+                            @endif
                             <form method="POST" action="{{ route('race.logout') }}">
                                 @csrf
                                 <button type="submit" class="w-full rounded-xl px-3 py-2.5 text-start text-white/60 hover:bg-white/10">ออกจากระบบ</button>

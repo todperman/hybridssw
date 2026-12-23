@@ -92,6 +92,19 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasOne(Member::class);
     }
 
+    /** สมัครงานแข่งไว้หรือมีชื่อเป็นผู้แข่ง (ใช้ขึ้นเมนู "งานแข่ง" ในหน้ายิม) */
+    public function hasRaceEntries(): bool
+    {
+        return RaceEntry::where('user_id', $this->id)->exists()
+            || RaceAthlete::where('user_id', $this->id)->exists();
+    }
+
+    /** บัญชีที่สมัครแข่งอย่างเดียว ใช้บัญชีเดิมเป็นสมาชิกยิมได้ (หน้า member.join) */
+    public function canJoinGym(): bool
+    {
+        return $this->member === null && $this->trainer === null && ! $this->role?->canAccessAdminPanel();
+    }
+
     /**
      * URL รูปโปรไฟล์ ไม่มีรูปคืน null แล้วให้ฝั่งวิวถอยไปใช้ตัวอักษรย่อแทน
      *

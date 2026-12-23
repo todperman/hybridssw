@@ -1,0 +1,113 @@
+<div>
+    <div class="fade-up">
+        <h2 class="font-display text-3xl font-extrabold heading-th text-ink">ใช้บัญชีนี้จองยิม</h2>
+        <p class="mt-2 text-[15px] text-muted">
+            ชื่อ อีเมล และรหัสผ่านใช้ของบัญชีงานแข่ง กรอกเพิ่มอีกนิดเดียวก็จองยิมได้ ใบสมัครแข่งและ E-ticket ยังอยู่ที่เดิม
+        </p>
+    </div>
+
+    {{-- บัญชีที่จะใช้ --}}
+    <div class="fade-up d-1 mt-6 flex items-center gap-3.5 rounded-2xl border border-line bg-white/70 p-4">
+        <x-avatar :user="$user" size="h-11 w-11" text="text-base" />
+        <div class="min-w-0 text-[14px]">
+            <p class="font-semibold text-ink">{{ $user->displayName() }}</p>
+            <p class="truncate text-muted">{{ $user->email }}{{ $user->phone ? ' · '.\App\Rules\ThaiPhone::format($user->phone) : '' }}</p>
+        </div>
+    </div>
+
+    @if (! $this->open())
+        <div class="fade-up d-2 mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-[14.5px] text-amber-900" role="status">
+            ตอนนี้ยิมยังไม่เปิดรับสมาชิกทั่วไป ติดต่อยิมเพื่อเข้าทีมของเทรนเนอร์ได้ที่
+            <a href="{{ route('public.contact') }}" class="font-semibold underline">หน้าติดต่อเรา</a>
+        </div>
+    @else
+        <form wire:submit="join" class="mt-6 space-y-4">
+
+            @if ($this->showsBranchSelector())
+                <div class="field fade-up d-1">
+                    <select wire:model="branch_id" id="branch_id" class="peer field-input appearance-none">
+                        @foreach ($this->branches() as $id => $name)
+                            <option value="{{ $id }}">{{ $name }}</option>
+                        @endforeach
+                    </select>
+                    <label for="branch_id" class="field-label !top-3.5 !text-[11px] !font-medium">สาขา</label>
+                </div>
+                @error('branch_id') <p class="field-error">{{ $message }}</p> @enderror
+            @endif
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                @if ($asksPhone)
+                    <div class="field fade-up d-2">
+                        <input wire:model.blur="phone" id="phone" type="tel" placeholder=" " required autocomplete="tel"
+                               class="peer field-input @error('phone') border-red-400 @enderror">
+                        <label for="phone" class="field-label">เบอร์โทร</label>
+                        @error('phone') <p class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                @endif
+
+                {{-- เพศไม่บังคับ ใช้จัดกลุ่มและให้เทรนเนอร์รู้จักลูกเทรน --}}
+                <div class="field fade-up d-2">
+                    <select wire:model="gender" id="gender" class="peer field-input appearance-none @error('gender') border-red-400 @enderror">
+                        <option value="">ไม่ระบุ</option>
+                        @foreach (\App\Enums\Gender::options() as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <label for="gender" class="field-label !top-3.5 !text-[11px] !font-medium">เพศ (ไม่บังคับ)</label>
+                    <span class="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted">@svg('lucide-chevron-down', 'h-4 w-4', ['stroke-width' => '2'])</span>
+                    @error('gender') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div class="field fade-up d-3">
+                    <input wire:model.blur="emergency_contact_name" id="emergency_contact_name" type="text" placeholder=" " required
+                           class="peer field-input @error('emergency_contact_name') border-red-400 @enderror">
+                    <label for="emergency_contact_name" class="field-label">ผู้ติดต่อฉุกเฉิน</label>
+                    @error('emergency_contact_name') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+
+                <div class="field fade-up d-3">
+                    <input wire:model.blur="emergency_contact_phone" id="emergency_contact_phone" type="tel" placeholder=" " required
+                           class="peer field-input @error('emergency_contact_phone') border-red-400 @enderror">
+                    <label for="emergency_contact_phone" class="field-label">เบอร์ผู้ติดต่อฉุกเฉิน</label>
+                    @error('emergency_contact_phone') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+            </div>
+
+            {{-- บุคลากร รพ. ใช้ฟรีได้ แต่ต้องให้แอดมินตรวจก่อน ตอนนี้แค่บอกไว้ --}}
+            <div class="fade-up d-4 rounded-2xl border border-line bg-white/60 p-4" x-data="{ staff: @entangle('hospital_staff') }">
+                <label class="flex cursor-pointer items-start gap-3 text-[13.5px] leading-relaxed text-ink">
+                    <input type="checkbox" wire:model="hospital_staff" x-model="staff" class="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-brand-deep focus:ring-brand-deep/30">
+                    <span>
+                        <span class="font-medium">ฉันเป็นบุคลากรหรือแพทย์ของโรงพยาบาลศรีสวรรค์</span>
+                        <span class="block text-[12.5px] text-muted">แอดมินตรวจสอบแล้วจะได้สิทธิ์ใช้ยิมฟรีตามเงื่อนไข</span>
+                    </span>
+                </label>
+                <div x-show="staff" x-cloak class="field mt-3">
+                    <input wire:model.blur="staff_reference" id="staff_reference" type="text" placeholder=" " autocomplete="off"
+                           class="peer field-input">
+                    <label for="staff_reference" class="field-label">รหัสพนักงาน หรือเลขที่ใบประกอบวิชาชีพ</label>
+                    @error('staff_reference') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+            </div>
+
+            <label class="fade-up d-5 flex cursor-pointer items-start gap-3 text-[13.5px] leading-relaxed text-muted">
+                <input type="checkbox" wire:model="accept" class="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-brand-deep focus:ring-brand-deep/30">
+                <span>ข้าพเจ้ายืนยันว่าข้อมูลข้างต้นเป็นความจริง รับทราบความเสี่ยงจากการออกกำลังกาย และยอมรับ<a href="{{ route('public.policy', 'terms') }}" target="_blank" class="font-medium text-brand-deep underline">ข้อกำหนดการใช้บริการ</a>และ<a href="{{ route('public.policy', 'privacy') }}" target="_blank" class="font-medium text-brand-deep underline">นโยบายความเป็นส่วนตัว</a>ของยิม</span>
+            </label>
+            @error('accept') <p class="field-error">{{ $message }}</p> @enderror
+
+            <button type="submit" wire:loading.attr="disabled"
+                    class="fade-up d-6 relative mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-dark px-6 py-3.5 text-[15px] font-semibold text-white shadow-soft
+                           transition duration-300 ease-out-soft hover:bg-brand-deep hover:shadow-lift focus:outline-none focus:ring-4 focus:ring-brand-deep/25 disabled:opacity-60">
+                <span wire:loading.remove wire:target="join">เริ่มใช้ยิม</span>
+                <span wire:loading wire:target="join">กำลังบันทึก…</span>
+            </button>
+
+            @if (\App\Support\RegistrationRules::memberRegistrationNeedsApproval())
+                <p class="fade-up d-6 text-center text-[13px] text-muted">เจ้าหน้าที่ตรวจข้อมูลก่อน อนุมัติแล้วระบบแจ้งทางอีเมล จากนั้นจองได้ทันที</p>
+            @endif
+        </form>
+    @endif
+</div>

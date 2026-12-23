@@ -15,6 +15,7 @@ use App\Http\Controllers\RacePhotoPreviewController;
 use App\Http\Middleware\EnsureMemberIsApproved;
 use App\Http\Middleware\EnsureUserIsTrainer;
 use App\Livewire\Actions\Logout;
+use App\Livewire\Member\JoinGym;
 use App\Livewire\MemberRegistration;
 use App\Livewire\Race\ApplicationForm;
 use App\Livewire\Race\ApplicationPage;
@@ -128,6 +129,9 @@ Route::middleware(['auth', EnsureUserIsTrainer::class])->prefix('trainer')->name
     Route::get('team', TeamRoster::class)->name('team');
     Route::get('earnings', Earnings::class)->name('earnings');
 });
+
+// บัญชีที่สมัครแข่งไว้ ใช้บัญชีเดิมเป็นสมาชิกยิม (ยังไม่มีโปรไฟล์สมาชิก จึงอยู่นอกกลุ่มที่ต้องเป็นสมาชิก)
+Route::get('member/join', JoinGym::class)->middleware('auth')->name('member.join');
 
 Route::middleware(['auth', EnsureMemberIsApproved::class])->prefix('member')->name('member.')->group(function () {
     // หน้าสถานะการสมัคร middleware ปล่อยผ่านหน้านี้หน้าเดียวตอนยังไม่อนุมัติ

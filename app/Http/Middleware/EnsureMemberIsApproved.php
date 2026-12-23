@@ -16,7 +16,13 @@ class EnsureMemberIsApproved
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $member = $request->user()?->member;
+        $user = $request->user();
+        $member = $user?->member;
+
+        // บัญชีที่สมัครแข่งอย่างเดียว: พาไปหน้าใช้บัญชีเดิมเป็นสมาชิกยิม แทนหน้าห้ามเข้า
+        if ($user?->canJoinGym()) {
+            return redirect()->route('member.join');
+        }
 
         abort_if($member === null, 403, 'หน้านี้สำหรับสมาชิกเท่านั้น');
 
