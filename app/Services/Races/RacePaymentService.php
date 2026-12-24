@@ -17,6 +17,7 @@ use App\Services\Payments\Omise\OmiseException;
 use App\Services\Payments\Omise\PaymentMethods;
 use App\Services\Payments\OmiseGateway;
 use App\Services\Payments\PaymentGateways;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -305,41 +306,113 @@ class RacePaymentService
     }
 
     /**
-     * คืนเงินรายการนี้เต็มจำนวน บัตรและวอลเล็ตคืนผ่าน Omise ช่องทางอื่นทีมงานโอนคืนเองแล้วบันทึกไว้ที่นี่
+     * ข้อมูลประกอบการตัดสินใจคืนเงิน: ค่าธรรมเนียมที่ Omise เก็บไป ยังทันรอบตัดยอด (void) ไหม และเลยระยะที่ Omise คืนให้ได้หรือยัง
      *
+     * ถาม Omise ไม่ได้ก็ไม่ล้ม คืน reached = false ให้หน้าจอบอกทีมงานแทน
+     *
+     * @return array{paid: float, online: bool, window_days: ?int, window_open: bool, reached: bool, fee: ?float, voidable: ?bool, partial: ?bool}
+     */
+    public function refundFacts(RacePayment $payment): array
+    {
+        $online = $payment->refundableOnline() && filled($payment->provider_charge_id);
+        $days = PaymentMethods::refundWindowDays($payment->method);
+        $charge = null;
+
+        // พร้อมเพย์/Mobile Banking คืนผ่าน Omise ไม่ได้ แต่ยังมีค่าธรรมเนียมให้ดู
+        if ($payment->provider === Payment::PROVIDER_OMISE && filled($payment->provider_charge_id) && $this->omise->isConfigured()) {
+            $charge = Cache::remember('race-refund-facts:'.$payment->provider_charge_id, 60, function () use ($payment) {
+                try {
+                    $c = $this->omise->retrieveCharge($payment->provider_charge_id);
+                } catch (OmiseException) {
+                    return null;
+                }
+
+                return [
+                    'fee' => isset($c['fee']) ? ((int) $c['fee'] + (int) ($c['fee_vat'] ?? 0)) / 100 : null,
+                    'voidable' => isset($c['can_perform_void']) ? (bool) $c['can_perform_void'] : null,
+                    'refundable' => isset($c['refundable']) ? (bool) $c['refundable'] : null,
+                    'partial' => isset($c['partially_refundable']) ? (bool) $c['partially_refundable'] : null,
+                ];
+            });
+        }
+
+        $windowOpen = $online
+            && ($days === null || ! $payment->paid_at || $payment->paid_at->copy()->addDays($days)->isFuture())
+            && ($charge['refundable'] ?? true) !== false;
+
+        return [
+            'paid' => (float) $payment->amount,
+            'online' => $online,
+            'window_days' => $days,
+            'window_open' => $windowOpen,
+            'reached' => $charge !== null,
+            'fee' => $charge['fee'] ?? null,
+            'voidable' => $online ? ($charge['voidable'] ?? null) : null,
+            'partial' => $charge['partial'] ?? null,
+        ];
+    }
+
+    /**
+     * คืนเงินรายการนี้ ครั้งเดียวต่อรายการ ได้ทั้งเต็มจำนวนและบางส่วน (เช่น หักค่าธรรมเนียมชำระเงิน)
+     *
+     * บัตรและวอลเล็ตสั่งคืนผ่าน Omise ช่องทางอื่น หรือเมื่อทีมงานโอนคืนเองแล้ว ($manual) แค่บันทึกไว้
+     *
+     * @param  float|null  $amount  ยอดคืน ไม่ระบุ = เต็มจำนวน
      * @return string ข้อความบอกผลให้ทีมงาน
      */
-    public function refund(RacePayment $payment, User $admin, string $reason): string
+    public function refund(RacePayment $payment, User $admin, string $reason, ?float $amount = null, bool $manual = false): string
     {
         if ($payment->status !== PaymentStatus::Succeeded || $payment->isRefunded()) {
             throw new RaceException('รายการนี้คืนเงินไม่ได้หรือคืนไปแล้ว');
         }
 
-        $providerRefundId = null;
-        $message = 'บันทึกว่าโอนคืนให้ผู้ชำระแล้ว';
+        $paid = round((float) $payment->amount, 2);
+        $amount = round($amount ?? $paid, 2);
 
-        if ($payment->refundableOnline() && $payment->provider_charge_id) {
+        if ($amount <= 0 || $amount > $paid) {
+            throw new RaceException('ยอดคืนต้องมากกว่า 0 และไม่เกินยอดที่ชำระ ฿'.number_format($paid, 2));
+        }
+
+        $partial = $amount < $paid;
+        $providerRefundId = null;
+        $voided = false;
+        $message = 'บันทึกว่าโอนคืน ฿'.number_format($amount, 2).' ให้ผู้ชำระแล้ว';
+
+        if (! $manual && $payment->refundableOnline() && $payment->provider_charge_id) {
             try {
-                $result = $this->omise->refund($payment->provider_charge_id, (int) round(((float) $payment->amount) * 100), [
+                $result = $this->omise->refund($payment->provider_charge_id, (int) round($amount * 100), [
                     'race_payment' => (string) $payment->id,
                     'race_entry' => $payment->entry->reference,
                 ]);
-                $providerRefundId = $result['id'] ?? null;
-                $message = 'สั่งคืนเงินผ่าน Omise แล้ว เงินจะเข้าบัตร/วอลเล็ตเดิมตามรอบของผู้ออกบัตร';
             } catch (OmiseException $e) {
-                throw new RaceException('Omise คืนเงินไม่สำเร็จ: '.$e->getMessage());
+                throw new RaceException('Omise คืนเงินไม่สำเร็จ: '.$e->getMessage().' ถ้าเลยระยะที่ Omise คืนให้ได้ ให้โอนคืนเองแล้วเลือก "โอนคืนเองแล้ว"');
             }
+
+            $providerRefundId = $result['id'] ?? null;
+            $voided = (bool) ($result['voided'] ?? false);
+            $message = $voided
+                ? 'Omise ยกเลิกรายการทั้งรายการ (void) แล้ว ยอดจะหายจากบัตรหรือวอลเล็ตของผู้ชำระ'
+                : 'สั่งคืน ฿'.number_format($amount, 2).' ผ่าน Omise แล้ว เงินเข้าบัตร/วอลเล็ตเดิมตามรอบของผู้ออกบัตร';
         }
 
+        Cache::forget('race-refund-facts:'.$payment->provider_charge_id);
+
         $payment->update([
-            'refunded_amount' => $payment->amount,
+            'refunded_amount' => $amount,
             'refunded_at' => now(),
             'provider_refund_id' => $providerRefundId,
             'needs_review' => false,
-            'note' => trim(($payment->note ? $payment->note.' · ' : '').'คืนเงิน: '.$reason),
+            'note' => trim(($payment->note ? $payment->note.' · ' : '')
+                .'คืนเงิน ฿'.number_format($amount, 2).($partial ? ' จาก ฿'.number_format($paid, 2) : '')
+                .($providerRefundId ? '' : ' (โอนคืนเอง)').': '.$reason),
         ]);
 
-        AuditLog::record('race_entry.refunded', $payment->entry, null, ['amount' => (string) $payment->amount, 'payment' => $payment->id], $reason, $admin);
+        AuditLog::record('race_entry.refunded', $payment->entry, null, [
+            'amount' => number_format($amount, 2, '.', ''),
+            'paid' => number_format($paid, 2, '.', ''),
+            'payment' => $payment->id,
+            'via' => $providerRefundId ? ($voided ? 'omise_void' : 'omise') : 'transfer',
+        ], $reason, $admin);
 
         return $message;
     }

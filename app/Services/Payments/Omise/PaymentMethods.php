@@ -76,6 +76,21 @@ final class PaymentMethods
         ];
     }
 
+    /**
+     * Omise คืนเงินให้ได้ภายในกี่วันนับจากวันชำระ (ตามเอกสาร Omise ธ.ค. 2569)
+     * บัตร 365 วัน, TrueMoney 30 วัน, Rabbit LINE Pay 60 วัน เกินนี้ต้องโอนคืนเอง
+     */
+    public const REFUND_DAYS = [
+        self::CARD => 365,
+        self::TRUEMONEY => 30,
+        self::RABBIT_LINEPAY => 60,
+    ];
+
+    public static function refundWindowDays(?string $method): ?int
+    {
+        return self::refundable($method) ? (self::REFUND_DAYS[$method] ?? null) : null;
+    }
+
     public static function get(string $method): ?array
     {
         return self::all()[$method] ?? null;

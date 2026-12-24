@@ -321,7 +321,7 @@
                     <span class="text-muted">ชำระแล้ว · {{ $paid->methodLabel() }}</span>
                     <span class="font-display text-[18px] font-bold text-ink">฿{{ number_format((float) $paid->amount, 2) }}</span>
                 </div>
-                <p class="mt-1 text-[13px] text-muted">{{ \App\Support\ThaiDate::shortTime($paid->paid_at) }}{{ (float) $e->discount_amount > 0 ? ' · ส่วนลด ฿'.number_format((float) $e->discount_amount, 2) : '' }}{{ $paid->isRefunded() ? ' · คืนเงินแล้ว' : '' }}</p>
+                <p class="mt-1 text-[13px] text-muted">{{ \App\Support\ThaiDate::shortTime($paid->paid_at) }}{{ (float) $e->discount_amount > 0 ? ' · ส่วนลด ฿'.number_format((float) $e->discount_amount, 2) : '' }}{{ $paid->isRefunded() ? ' · คืนเงินแล้ว ฿'.number_format((float) $paid->refunded_amount, 2) : '' }}</p>
             </section>
         @elseif ($e->isConfirmed() && (float) $e->amount <= 0)
             <section class="card flex items-center justify-between gap-3 p-5 text-[14.5px]">

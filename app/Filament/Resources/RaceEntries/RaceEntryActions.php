@@ -14,12 +14,16 @@ use App\Services\Races\RaceConsentService;
 use App\Services\Races\RaceNotifier;
 use App\Services\Races\RacePaymentService;
 use App\Services\Races\RaceRegistrationService;
+use App\Support\ThaiDate;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Support\HtmlString;
 
 /**
  * ปุ่มจัดการใบสมัครแข่ง ใช้ทั้งในตารางและหน้ารายละเอียด ทุกปุ่มเรียก service ตัวเดียวกับหน้าบ้าน
@@ -140,6 +144,10 @@ class RaceEntryActions
             });
     }
 
+    /**
+     * คืนเงิน: เต็มจำนวน หักค่าธรรมเนียมชำระเงินที่ Omise ไม่คืนให้ยิม หรือกำหนดยอดเอง
+     * บอกทีมงานก่อนกดว่ายังทันรอบตัดยอดไหม (void แล้วค่าธรรมเนียมบัตรคืน) และเลยระยะที่ Omise คืนให้ได้หรือยัง
+     */
     public static function refund(): Action
     {
         return Action::make('refund')
@@ -147,35 +155,112 @@ class RaceEntryActions
             ->icon('heroicon-o-receipt-refund')
             ->color('warning')
             ->visible(fn (RaceEntry $record) => static::isAdmin() && static::refundable($record))
-            ->modalHeading('คืนเงินเต็มจำนวน')
-            ->modalDescription(fn (RaceEntry $record) => ($p = static::refundable($record))
-                ? ($p->refundableOnline()
-                    ? 'สั่งคืน ฿'.number_format((float) $p->amount, 2).' ผ่าน Omise เข้าช่องทางเดิม ('.$p->methodLabel().') ทันที ยกเลิกไม่ได้'
-                    : 'ช่องทาง '.$p->methodLabel().' คืนผ่าน Omise ไม่ได้ ทีมงานต้องโอนคืน ฿'.number_format((float) $p->amount, 2).' เองก่อน แล้วกดบันทึกที่นี่')
-                : '')
-            ->schema([
-                Textarea::make('reason')->label('เหตุผล')->required()->rows(2),
-                Toggle::make('cancel')->label('ยกเลิกใบสมัครนี้ด้วย')->default(fn (RaceEntry $record) => $record->holdsPlace())
-                    ->visible(fn (RaceEntry $record) => $record->holdsPlace()),
+            ->modalHeading('คืนเงิน')
+            ->modalDescription(fn (RaceEntry $record) => ($p = static::refundable($record)) ? static::refundBriefing($p) : null)
+            ->fillForm(fn (RaceEntry $record) => [
+                'mode' => 'full',
+                'manual' => ($p = static::refundable($record)) && ($f = static::refundFacts($p))['online'] && ! $f['window_open'],
+                'cancel' => $record->holdsPlace(),
             ])
+            ->schema(function (RaceEntry $record) {
+                $payment = static::refundable($record);
+                $facts = $payment ? static::refundFacts($payment) : null;
+                $paid = (float) ($facts['paid'] ?? 0);
+                $fee = $facts['fee'] ?? null;
+                $partialOk = ($facts['partial'] ?? null) !== false || ! ($facts['online'] ?? false);
+
+                $modes = ['full' => 'เต็มจำนวน ฿'.number_format($paid, 2)];
+
+                if ($fee && $fee < $paid && $partialOk) {
+                    $modes['less_fee'] = 'หักค่าธรรมเนียมชำระเงิน ฿'.number_format($fee, 2).' คืน ฿'.number_format($paid - $fee, 2);
+                }
+
+                if ($partialOk) {
+                    $modes['custom'] = 'กำหนดยอดเอง';
+                }
+
+                return [
+                    Radio::make('mode')->label('ยอดคืน')->options($modes)->required()->live()
+                        ->descriptions(array_filter([
+                            'less_fee' => isset($modes['less_fee']) ? 'ค่าธรรมเนียมที่ Omise เก็บไปจากรายการนี้ รวม VAT คืนบางส่วนแล้ว Omise ไม่คืนค่าธรรมเนียมนี้ให้ยิม' : null,
+                            'custom' => isset($modes['custom']) ? 'เช่น หักค่าดำเนินการตามที่ตกลงกับผู้สมัคร' : null,
+                        ])),
+                    TextInput::make('amount')->label('ยอดที่คืน')->prefix('฿')->numeric()->required()
+                        ->minValue(0.01)->maxValue($paid)
+                        ->visible(fn (Get $get) => $get('mode') === 'custom'),
+                    Toggle::make('manual')->label('โอนคืนเองแล้ว ไม่สั่งผ่าน Omise')
+                        ->helperText('ใช้เมื่อเลยระยะที่ Omise คืนให้ได้ หรือโอนคืนเข้าบัญชีของผู้ชำระไปแล้ว ระบบแค่บันทึกและแจ้งผู้สมัคร')
+                        ->visible((bool) ($facts['online'] ?? false)),
+                    Textarea::make('reason')->label('เหตุผล (ผู้สมัครเห็นในอีเมล)')->required()->rows(2)
+                        ->placeholder('เช่น บาดเจ็บ มีใบรับรองแพทย์ คืนเงินหักค่าธรรมเนียมชำระเงิน'),
+                    Toggle::make('cancel')->label('ยกเลิกใบสมัครนี้ด้วย (ที่ว่างให้คนอื่น)')
+                        ->visible($record->holdsPlace()),
+                ];
+            })
             ->modalSubmitActionLabel('คืนเงิน')
             ->action(function (RaceEntry $record, array $data) {
                 static::attempt(function () use ($record, $data) {
                     $payment = static::refundable($record);
-                    $message = app(RacePaymentService::class)->refund($payment, auth()->user(), $data['reason']);
+
+                    if (! $payment) {
+                        throw new RaceException('ไม่มีรายการชำระที่คืนได้');
+                    }
+
+                    $paid = (float) $payment->amount;
+                    $amount = match ($data['mode'] ?? 'full') {
+                        'less_fee' => ($fee = static::refundFacts($payment)['fee'])
+                            ? $paid - $fee
+                            : throw new RaceException('ยังไม่รู้ค่าธรรมเนียมของรายการนี้ ใช้ "กำหนดยอดเอง" แทน'),
+                        'custom' => (float) $data['amount'],
+                        default => $paid,
+                    };
+
+                    $message = app(RacePaymentService::class)->refund($payment, auth()->user(), $data['reason'], $amount, (bool) ($data['manual'] ?? false));
 
                     $fresh = fn () => $record->fresh(['race', 'athletes.user', 'user']);
+                    $payment->refresh();
 
                     if (($data['cancel'] ?? false) && $record->holdsPlace()) {
                         app(RaceRegistrationService::class)->cancel($record, auth()->user(), $data['reason'], notify: false);
-                        app(RaceNotifier::class)->cancelled($fresh(), $data['reason'], (float) $payment->amount);
+                        app(RaceNotifier::class)->cancelled($fresh(), $data['reason'], (float) $payment->refunded_amount, $payment);
                     } else {
-                        app(RaceNotifier::class)->refunded($fresh(), (float) $payment->amount, $data['reason']);
+                        app(RaceNotifier::class)->refunded($fresh(), (float) $payment->refunded_amount, $data['reason'], $payment);
                     }
 
                     Notification::make()->title('คืนเงินแล้ว')->body($message)->success()->send();
                 });
             });
+    }
+
+    /** @return array{paid: float, online: bool, window_days: ?int, window_open: bool, reached: bool, fee: ?float, voidable: ?bool, partial: ?bool} */
+    protected static function refundFacts(RacePayment $payment): array
+    {
+        return app(RacePaymentService::class)->refundFacts($payment);
+    }
+
+    /** สรุปก่อนกดคืนเงิน: ชำระอะไรเมื่อไร คืนทางไหน และค่าธรรมเนียมจะกลับมาไหม */
+    protected static function refundBriefing(RacePayment $payment): HtmlString
+    {
+        $f = static::refundFacts($payment);
+        $fee = $f['fee'] ? '฿'.number_format($f['fee'], 2) : null;
+        $lines = ['ชำระ ฿'.number_format($f['paid'], 2).' ด้วย '.$payment->methodLabel().($payment->paid_at ? ' เมื่อ '.ThaiDate::shortTime($payment->paid_at) : '')];
+
+        if (! $f['online']) {
+            $lines[] = 'ช่องทางนี้ Omise คืนให้ไม่ได้ ทีมงานโอนคืนเข้าบัญชีของผู้ชำระเองก่อน แล้วกดบันทึกที่นี่';
+            $lines[] = $fee ? 'ค่าธรรมเนียมชำระเงิน '.$fee.' Omise ไม่คืนให้ยิม' : null;
+        } elseif (! $f['window_open']) {
+            $lines[] = 'เลยระยะที่ Omise คืนให้ได้แล้ว'.($f['window_days'] ? ' ('.$f['window_days'].' วันหลังชำระ)' : '').' ให้โอนคืนเข้าบัญชีของผู้ชำระเองแล้วบันทึก';
+        } elseif ($f['voidable'] === true) {
+            $lines[] = 'ยังทันรอบตัดยอดของ Omise: คืนเต็มจำนวนตอนนี้ Omise จะยกเลิกทั้งรายการ (void)'
+                .($payment->method === Payment::METHOD_CARD ? ' และคืนค่าธรรมเนียม'.($fee ? ' '.$fee : '').' ให้ยิมด้วย' : '');
+            $lines[] = 'คืนบางส่วน Omise ไม่คืนค่าธรรมเนียมให้ยิม';
+        } elseif ($f['reached']) {
+            $lines[] = 'ข้ามรอบตัดยอดแล้ว'.($fee ? ' ค่าธรรมเนียมชำระเงิน '.$fee.' Omise ไม่คืนให้ยิม' : '').' สั่งคืนผ่าน Omise เข้าช่องทางเดิมได้ ยกเลิกไม่ได้';
+        } else {
+            $lines[] = 'ถาม Omise ไม่ได้ตอนนี้ จึงไม่รู้ค่าธรรมเนียมและรอบตัดยอด ยังสั่งคืนผ่าน Omise เข้าช่องทางเดิมได้';
+        }
+
+        return new HtmlString(collect($lines)->filter()->map(fn ($l) => e($l))->implode('<br>'));
     }
 
     public static function resendInvite(): Action

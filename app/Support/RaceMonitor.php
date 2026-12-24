@@ -339,12 +339,12 @@ final class RaceMonitor
         ];
     }
 
-    /** เงินเข้าแล้วแต่ยืนยันใบสมัครให้ไม่ได้ (เช่นจ่ายหลังเต็ม) และยังไม่ได้คืนครบ */
+    /** เงินเข้าแล้วแต่ยืนยันใบสมัครให้ไม่ได้ (เช่นจ่ายหลังเต็ม) และยังไม่ได้คืน (คืนครั้งเดียวต่อรายการ จะคืนเต็มหรือหักค่าธรรมเนียมก็ถือว่าจบ) */
     protected function reviewPayments(): Collection
     {
         return $this->entries->flatMap->payments->filter(fn (RacePayment $p) => $p->status === PaymentStatus::Succeeded
             && $p->needs_review
-            && (float) $p->refunded_amount < (float) $p->amount);
+            && ! $p->isRefunded());
     }
 
     /** @return Collection<int, array{category: RaceCategory, confirmed: int, holding: int, athletes: int, revenue: float}> */

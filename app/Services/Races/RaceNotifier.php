@@ -8,6 +8,7 @@ use App\Models\Race;
 use App\Models\RaceAthlete;
 use App\Models\RaceConsent;
 use App\Models\RaceEntry;
+use App\Models\RacePayment;
 use App\Models\User;
 use App\Notifications\RaceNotice;
 use App\Services\Notify\Notifier;
@@ -384,32 +385,32 @@ class RaceNotifier
         $this->notifier->deliver($notice, [$entry->user], context: ['race_entry' => $entry->reference]);
     }
 
-    public function cancelled(RaceEntry $entry, string $reason, ?float $refund = null): void
+    public function cancelled(RaceEntry $entry, string $reason, ?float $refund = null, ?RacePayment $payment = null): void
     {
         $entry = $this->load($entry);
+        $how = $this->refundChannel($payment);
 
         $notice = $this->base($entry, 'ยกเลิกใบสมัคร',
-            'ใบสมัคร '.$entry->reference.' ถูกยกเลิกแล้ว'.($refund ? ' และคืนเงิน ฿'.number_format($refund, 2).' ตามช่องทางที่ชำระ' : ''))
+            'ใบสมัคร '.$entry->reference.' ถูกยกเลิกแล้ว'.($refund ? ' และคืนเงิน ฿'.number_format($refund, 2).' '.$how : ''))
             ->action('ดูใบสมัคร')
-            ->details($this->summary($entry, statuses: false) + [
-                'เหตุผล' => $reason,
-                'คืนเงิน' => $refund ? '฿'.number_format($refund, 2).' ตามช่องทางที่ชำระ' : null,
-            ])
-            ->next([$refund ? 'เงินคืนเข้าบัญชีหรือบัตรตามรอบของธนาคาร บัตรเครดิตอาจใช้เวลาหลายวันทำการ' : null]);
+            ->details($this->summary($entry, statuses: false) + ['เหตุผล' => $reason]
+                + ($refund ? $this->refundLines($refund, $payment, $how) : []))
+            ->next([$refund ? $this->refundTiming($payment) : null]);
 
         $this->notifier->deliver($notice, $this->accountsOf($entry), context: ['race_entry' => $entry->reference]);
     }
 
     /** คืนเงินโดยใบสมัครยังอยู่ (เช่น ชำระซ้ำ) หรือใบที่หมดเวลาไปแล้ว */
-    public function refunded(RaceEntry $entry, float $amount, string $reason): void
+    public function refunded(RaceEntry $entry, float $amount, string $reason, ?RacePayment $payment = null): void
     {
         $entry = $this->load($entry);
+        $how = $this->refundChannel($payment);
 
         $notice = $this->base($entry, 'คืนเงินค่าสมัคร',
-            'คืนเงิน ฿'.number_format($amount, 2).' ของใบสมัคร '.$entry->reference.' ตามช่องทางที่ชำระแล้ว')
+            'คืนเงิน ฿'.number_format($amount, 2).' ของใบสมัคร '.$entry->reference.' '.$how.'แล้ว')
             ->action('ดูใบสมัคร')
-            ->details($this->summary($entry, statuses: false) + ['ยอดคืน' => '฿'.number_format($amount, 2), 'เหตุผล' => $reason])
-            ->next(['เงินคืนเข้าบัญชีหรือบัตรตามรอบของธนาคาร บัตรเครดิตอาจใช้เวลาหลายวันทำการ']);
+            ->details($this->summary($entry, statuses: false) + $this->refundLines($amount, $payment, $how) + ['เหตุผล' => $reason])
+            ->next([$this->refundTiming($payment)]);
 
         $this->notifier->deliver($notice, [$entry->user], context: ['race_entry' => $entry->reference]);
     }
@@ -428,6 +429,35 @@ class RaceNotifier
     }
 
     /* ----------------------------------------------------------------- */
+
+    /** คืนผ่าน Omise เข้าบัตร/วอลเล็ตเดิม หรือทีมงานโอนเข้าบัญชีให้ */
+    protected function refundChannel(?RacePayment $payment): string
+    {
+        return $payment && $payment->isRefunded() && ! $payment->provider_refund_id ? 'โดยโอนเข้าบัญชีของผู้ชำระ' : 'ตามช่องทางที่ชำระ';
+    }
+
+    /** คืนไม่เต็มจำนวน แสดงยอดที่ชำระและส่วนที่หักไว้ให้เห็นชัด เหตุผลของส่วนที่หักอยู่ในช่องเหตุผล */
+    protected function refundLines(float $amount, ?RacePayment $payment, string $how): array
+    {
+        $paid = $payment ? (float) $payment->amount : $amount;
+
+        if ($amount >= $paid) {
+            return ['ยอดคืน' => '฿'.number_format($amount, 2).' '.$how];
+        }
+
+        return [
+            'ยอดที่ชำระ' => '฿'.number_format($paid, 2),
+            'หัก' => '฿'.number_format($paid - $amount, 2),
+            'ยอดคืน' => '฿'.number_format($amount, 2).' '.$how,
+        ];
+    }
+
+    protected function refundTiming(?RacePayment $payment): string
+    {
+        return $payment && $payment->isRefunded() && ! $payment->provider_refund_id
+            ? 'ตรวจยอดในบัญชีได้เลย ถ้ายังไม่เห็นภายใน 2 วันทำการ ตอบกลับอีเมลนี้หรือติดต่อทีมงาน'
+            : 'เงินคืนเข้าบัญชีหรือบัตรตามรอบของธนาคาร บัตรเครดิตอาจใช้เวลาหลายวันทำการ';
+    }
 
     protected function load(RaceEntry $entry): RaceEntry
     {
