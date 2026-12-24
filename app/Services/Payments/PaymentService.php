@@ -191,6 +191,10 @@ class PaymentService
     /** คืนเต็มจำนวนให้ผู้ชำระเงินเดิม ผ่านช่องทางเดียวกับที่จ่ายมา */
     public function refundInFull(Reservation $reservation, Payment $payment, User $admin, string $reason): Refund
     {
+        if (! $admin->isBackOfficeStaff()) {
+            throw new ReservationException('คืนเงินได้เฉพาะเจ้าหน้าที่หลังบ้าน', 'forbidden');
+        }
+
         $refund = $reservation->refunds()->create([
             'payment_id' => $payment->id,
             'amount' => $payment->amount,

@@ -290,6 +290,10 @@ class RaceApplicationPaymentService
     /** คืนเงินเต็มจำนวน บัตรและวอลเล็ตคืนผ่าน Omise ช่องทางอื่นทีมงานโอนคืนเองแล้วบันทึกไว้ */
     public function refund(RaceApplicationPayment $payment, User $admin, string $reason): string
     {
+        if (! $admin->isBackOfficeStaff()) {
+            throw new RaceException('คืนเงินได้เฉพาะเจ้าหน้าที่หลังบ้าน');
+        }
+
         if ($payment->status !== PaymentStatus::Succeeded || $payment->isRefunded()) {
             throw new RaceException('รายการนี้คืนเงินไม่ได้หรือคืนไปแล้ว');
         }

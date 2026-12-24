@@ -498,6 +498,11 @@ class RaceRegistrationService
                 throw new RaceException('ยกเลิกได้เฉพาะใบของคุณที่ยังไม่ได้ชำระ');
             }
 
+            // มีเงินเข้าแล้ว (เช่น ยอดไม่ตรงรอทีมงานตรวจ) ผู้สมัครยกเลิกเองไม่ได้ คืนเงินทำได้เฉพาะเจ้าหน้าที่หลังบ้าน
+            if ($e->payments->contains(fn ($p) => $p->status === PaymentStatus::Succeeded)) {
+                throw new RaceException('ใบนี้มีเงินเข้าแล้ว ยกเลิกเองไม่ได้ ติดต่อทีมงานเพื่อตรวจสอบ');
+            }
+
             // รายการที่อาจยังจ่ายเข้ามาได้: QR ที่ยังไม่หมดอายุ หรือรายการอื่นที่เพิ่งเริ่มไม่เกิน 30 นาที
             $live = fn ($p) => $p->status === PaymentStatus::Pending && filled($p->provider_charge_id)
                 && (isset($p->payload['expires_at']) ? now()->lt($p->payload['expires_at']) : $p->created_at?->gt(now()->subMinutes(30)));

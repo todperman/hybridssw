@@ -5,14 +5,21 @@ namespace Tests\Feature\Races;
 use App\Enums\PaymentStatus;
 use App\Enums\RaceEntryStatus;
 use App\Exceptions\RaceException;
+use App\Exceptions\ReservationException;
 use App\Filament\Resources\RaceEntries\Pages\ViewRaceEntry;
 use App\Models\AuditLog;
 use App\Models\Payment;
+use App\Models\RaceApplicationPayment;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
+use App\Models\Reservation;
 use App\Models\User;
 use App\Notifications\RaceNotice;
+use App\Services\Payments\PaymentService;
+use App\Services\Races\RaceApplicationPaymentService;
 use App\Services\Races\RacePaymentService;
+use App\Services\Races\RaceRegistrationService;
+use App\Services\Reservations\ReservationService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -198,5 +205,36 @@ class RaceRefundTest extends TestCase
         $this->assertFalse($payment->fresh()->isRefunded());
         $this->assertNotNull(RacePayment::find($payment->id));
         $this->assertInstanceOf(RaceEntry::class, $payment->entry);
+    }
+
+    #[Test]
+    public function only_back_office_staff_can_refund_and_racers_cannot_cancel_an_entry_that_has_money_in(): void
+    {
+        [$entry, $payment] = $this->paidEntry(Payment::METHOD_CARD, 'chrg_guard');
+        $racer = $entry->user;
+
+        foreach ([
+            fn () => app(RacePaymentService::class)->refund($payment, $racer, 'ขอเงินคืน'),
+            fn () => app(RaceApplicationPaymentService::class)->refund(new RaceApplicationPayment, $racer, 'ขอเงินคืน'),
+            fn () => app(PaymentService::class)->refundInFull(new Reservation, new Payment, $racer, 'ขอเงินคืน'),
+            fn () => app(ReservationService::class)->cancelByAdmin(new Reservation, $racer, 'ขอเงินคืน'),
+        ] as $attempt) {
+            try {
+                $attempt();
+                $this->fail('คนที่ไม่ใช่เจ้าหน้าที่หลังบ้านต้องคืนเงินไม่ได้');
+            } catch (RaceException|ReservationException $e) {
+                $this->assertStringContainsString('เฉพาะเจ้าหน้าที่หลังบ้าน', $e->getMessage());
+            }
+        }
+
+        $this->assertFalse($payment->fresh()->isRefunded());
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/refunds'));
+
+        // เงินเข้ามาแต่ยอดไม่ตรง ใบยังรอชำระ: ผู้สมัครกดยกเลิกเองไม่ได้ ต้องให้ทีมงานตรวจและคืนจากหลังบ้าน
+        $entry->update(['status' => RaceEntryStatus::PendingPayment, 'confirmed_at' => null, 'hold_expires_at' => now()->addMinutes(20)]);
+        $payment->update(['needs_review' => true]);
+
+        $this->expectExceptionMessage('ใบนี้มีเงินเข้าแล้ว ยกเลิกเองไม่ได้');
+        app(RaceRegistrationService::class)->withdraw($entry->fresh(), $racer);
     }
 }

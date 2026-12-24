@@ -362,6 +362,10 @@ class RacePaymentService
      */
     public function refund(RacePayment $payment, User $admin, string $reason, ?float $amount = null, bool $manual = false): string
     {
+        if (! $admin->isBackOfficeStaff()) {
+            throw new RaceException('คืนเงินได้เฉพาะเจ้าหน้าที่หลังบ้าน');
+        }
+
         if ($payment->status !== PaymentStatus::Succeeded || $payment->isRefunded()) {
             throw new RaceException('รายการนี้คืนเงินไม่ได้หรือคืนไปแล้ว');
         }

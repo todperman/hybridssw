@@ -16,7 +16,9 @@ use App\Models\ReservationRequest;
 use App\Models\SlotLock;
 use App\Models\Trainer;
 use App\Models\User;
+use App\Rules\ThaiPhone;
 use App\Services\Payments\PaymentService;
+use App\Services\TrainerEarningService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\QueryException;
@@ -161,7 +163,7 @@ class ReservationService
         $reservation->load('participants.user', 'trainer.user', 'payer.user');
 
         if ($waived) {
-            app(\App\Services\TrainerEarningService::class)->sync($reservation);
+            app(TrainerEarningService::class)->sync($reservation);
 
             $this->notify->send(
                 $reservation,
@@ -227,7 +229,7 @@ class ReservationService
         });
 
         if ($reservation) {
-            app(\App\Services\TrainerEarningService::class)->sync($reservation);
+            app(TrainerEarningService::class)->sync($reservation);
         }
 
         if ($reservation && $notify) {
@@ -321,7 +323,7 @@ class ReservationService
         $reservation->refresh();
 
         AuditLog::record('reservation.rescheduled', $reservation, $before, $this->snapshot($reservation), $reason, $actor);
-        app(\App\Services\TrainerEarningService::class)->sync($reservation);
+        app(TrainerEarningService::class)->sync($reservation);
 
         $this->notify->send(
             $reservation,
@@ -445,7 +447,7 @@ class ReservationService
         $reservation->refresh();
 
         AuditLog::record('reservation.trainer_changed', $reservation, $before, $this->snapshot($reservation), $reason, $actor);
-        app(\App\Services\TrainerEarningService::class)->sync($reservation);
+        app(TrainerEarningService::class)->sync($reservation);
 
         $this->notify->send(
             $reservation,
@@ -541,6 +543,10 @@ class ReservationService
 
     public function cancelByAdmin(Reservation $reservation, User $admin, string $reason): Reservation
     {
+        if (! $admin->isBackOfficeStaff()) {
+            throw new ReservationException('ยกเลิกและคืนเงินได้เฉพาะเจ้าหน้าที่หลังบ้าน', 'forbidden');
+        }
+
         if (! $reservation->status->holdsSlots()) {
             throw new ReservationException('การจองนี้ไม่ได้อยู่ในสถานะที่ยกเลิกได้', 'not_cancellable');
         }
@@ -566,7 +572,7 @@ class ReservationService
         $reservation->refresh();
 
         AuditLog::record('reservation.cancelled', $reservation, $before, $this->snapshot($reservation), $reason, $admin);
-        app(\App\Services\TrainerEarningService::class)->sync($reservation);
+        app(TrainerEarningService::class)->sync($reservation);
 
         $payment = $reservation->payments()->where('status', PaymentStatus::Succeeded->value)->latest('id')->first();
 
@@ -680,7 +686,7 @@ class ReservationService
 
         foreach (array_values($guestDetails) as $i => $g) {
             $name = trim((string) ($g['name'] ?? ''));
-            $phone = \App\Rules\ThaiPhone::digits($g['phone'] ?? '');
+            $phone = ThaiPhone::digits($g['phone'] ?? '');
 
             if ($name === '' || mb_strlen($name) > 60) {
                 throw new ReservationException('กรอกชื่อเล่นของผู้ติดตามคนที่ '.($i + 1), 'guest_name');

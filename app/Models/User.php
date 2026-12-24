@@ -139,6 +139,12 @@ class User extends Authenticatable implements FilamentUser
         return $this->role === UserRole::Admin;
     }
 
+    /** เจ้าหน้าที่หลังบ้าน (แอดมิน ผู้จัดการ พนักงาน) คนเดียวที่สั่งคืนเงินได้ หน้าบ้านคืนเงินไม่ได้ */
+    public function isBackOfficeStaff(): bool
+    {
+        return (bool) $this->role?->canAccessAdminPanel();
+    }
+
     public function isTrainer(): bool
     {
         return $this->role === UserRole::Trainer;
