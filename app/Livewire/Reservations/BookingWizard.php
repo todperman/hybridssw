@@ -98,6 +98,18 @@ class BookingWizard extends Component
 
             if ($open) {
                 $this->start = $start;
+
+                // มาจากหน้าตาราง Trainer: เลือก Trainer ให้เลย ถ้ายังว่างครบช่วงนั้น
+                $trainer = (int) request()->query('trainer');
+
+                if ($trainer && $this->isTrainee()) {
+                    if ($this->trainers->contains('id', $trainer)) {
+                        $this->trainerId = $trainer;
+                        $this->noTrainer = false;
+                    } else {
+                        $this->error = 'Trainer ที่เลือกไม่ว่างช่วงนี้แล้ว เลือก Trainer คนอื่นได้เลย';
+                    }
+                }
             } else {
                 $this->error = 'ช่วง '.$start.' ถูกจองไปแล้วหรือเลยเวลา เลือกเวลาอื่นได้เลย';
             }

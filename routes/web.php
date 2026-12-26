@@ -142,6 +142,7 @@ Route::middleware(['auth', EnsureMemberIsApproved::class])->prefix('member')->na
 
     Route::get('book', BookingWizard::class)->name('book');
     Route::get('calendar', AvailabilityCalendar::class)->name('calendar');
+    Route::get('trainers', \App\Livewire\Reservations\TrainerSchedule::class)->name('trainers');
     Route::get('reservations', ReservationList::class)->name('reservations');
 });
 

@@ -291,7 +291,7 @@
                                     @endif
                                 </button>
                             @empty
-                                <p class="text-sm text-muted">ไม่มี Trainer ว่างครบช่วงนี้ ลองเลือกเวลาอื่น{{ $canSkip ? ' หรือเลือกเข้าใช้เอง' : '' }}</p>
+                                <p class="text-sm text-muted">ไม่มี Trainer ว่างครบช่วงนี้ ลองเลือกเวลาอื่น{{ $canSkip ? ' หรือเลือกเข้าใช้เอง' : '' }} · <a href="{{ route('member.trainers', ['d' => $date]) }}" wire:navigate class="font-medium text-brand-deep underline">ดูว่า Trainer คนไหนว่างเมื่อไร</a></p>
                             @endforelse
                         </div>
                     @endif

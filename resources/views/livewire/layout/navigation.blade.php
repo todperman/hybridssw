@@ -43,8 +43,10 @@ new class extends Component
                 $links[] = ['route' => 'member.pending', 'label' => 'สถานะการสมัคร', 'icon' => 'clock'];
             } else {
                 $links[] = ['route' => 'member.calendar', 'label' => 'ปฏิทิน', 'icon' => 'calendar-days'];
+                $links[] = ['route' => 'member.trainers', 'label' => 'Trainer', 'icon' => 'users'];
                 $links[] = ['route' => 'member.book', 'label' => 'จองยิม', 'icon' => 'calendar-plus'];
-                $links[] = ['route' => 'member.reservations', 'label' => 'การจองของฉัน', 'icon' => 'ticket'];
+                // short = ป้ายบนแถบล่างมือถือ (5 ปุ่มแล้วป้ายยาวถูกตัด)
+                $links[] = ['route' => 'member.reservations', 'label' => 'การจองของฉัน', 'short' => 'การจอง', 'icon' => 'ticket'];
             }
         }
 
@@ -151,7 +153,7 @@ new class extends Component
             <span class="bottom-nav__icon">
                 <x-dynamic-component :component="'lucide-'.($link['icon'] ?? 'circle')" class="h-5 w-5" stroke-width="1.9" />
             </span>
-            <span class="bottom-nav__label">{{ $link['label'] }}</span>
+            <span class="bottom-nav__label">{{ $link['short'] ?? $link['label'] }}</span>
         </a>
     @endforeach
 
