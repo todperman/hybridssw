@@ -942,3 +942,46 @@ html:not(.dark) .fi-wi-stats-overview-stat::before {
 .te-doc { display: inline-flex; align-items: center; gap: .25rem; border: 1px solid var(--ssw-brand-deep); border-radius: 999px; padding: .125rem .625rem; font-size: .75rem; font-weight: 600; color: var(--ssw-brand-deep); text-decoration: none; background: #fff; }
 .te-doc:hover { background: rgba(43, 187, 215, .12); }
 .te-doc--draft { border-style: dashed; color: #92400e; border-color: #f59e0b; }
+
+/* ---------- เวลาว่างเทรนเนอร์ (หลังบ้าน) ---------- */
+
+.ta-strip { display: flex; gap: .375rem; overflow-x: auto; padding-bottom: .25rem; margin-bottom: 1rem; }
+.ta-day { flex: none; display: flex; flex-direction: column; align-items: center; gap: .125rem; width: 4rem; padding: .5rem .25rem; border-radius: 14px; border: 1px solid var(--ssw-line); background: rgba(255, 255, 255, .8); }
+.ta-day:hover { border-color: var(--ssw-brand-deep); }
+.ta-day.is-selected { background: var(--ssw-brand-dark); border-color: var(--ssw-brand-dark); color: #fff; }
+.ta-day.is-today .ta-day__num { text-decoration: underline; text-underline-offset: 3px; }
+.ta-day.is-closed { opacity: .5; }
+.ta-day__dow { font-size: .6875rem; opacity: .75; }
+.ta-day__num { font-family: var(--ssw-display); font-size: 1.0625rem; font-weight: 800; }
+.ta-day__free { font-size: .6875rem; font-weight: 600; color: #047857; }
+.ta-day__free.is-zero { color: #b45309; }
+.ta-day.is-selected .ta-day__free { color: #a7f3d0; }
+.ta-day.is-selected .ta-day__free.is-zero { color: #fde68a; }
+
+.ta-wrap { overflow-x: auto; }
+.ta-grid { border-collapse: separate; border-spacing: 3px; font-size: .75rem; min-width: 100%; }
+.ta-grid thead th { padding: .25rem; font-weight: 600; color: var(--ssw-muted); text-align: center; white-space: nowrap; }
+.ta-grid .ta-name { position: sticky; left: 0; z-index: 1; background: rgba(255, 255, 255, .97); text-align: start; padding: .375rem .625rem; min-width: 11rem; font-weight: 500; }
+.ta-link { display: block; font-weight: 700; color: var(--ssw-ink); text-decoration: none; }
+.ta-link:hover { color: var(--ssw-brand-deep); text-decoration: underline; }
+.ta-meta { display: block; font-size: .6875rem; color: var(--ssw-muted); }
+.ta-flag { display: inline-block; margin-top: .125rem; margin-inline-end: .25rem; border-radius: 999px; padding: 0 .375rem; font-size: .625rem; font-weight: 700; }
+.ta-flag.is-warn { background: #fef3c7; color: #92400e; }
+
+.ta-cell { min-width: 3.25rem; height: 2.5rem; border-radius: 8px; text-align: center; vertical-align: middle; }
+.ta-cell.is-free, .ta-sw.is-free { background: #a7f3d0; }
+.ta-cell.is-booked, .ta-sw.is-booked { background: #0e7490; }
+.ta-cell.is-pending, .ta-sw.is-pending { background: #fcd34d; }
+.ta-cell.is-leave, .ta-sw.is-leave { background: #fecaca; }
+.ta-cell.is-blocked, .ta-sw.is-blocked { background: repeating-linear-gradient(135deg, #e5e7eb 0 6px, #f3f4f6 6px 12px); }
+.ta-cell.is-off, .ta-sw.is-off { background: #f1f5f7; border: 1px dashed #d6dcde; }
+.ta-cell.is-past { background: #eef2f3; }
+.ta-sw { display: inline-block; width: .875rem; height: .875rem; border-radius: 4px; }
+.ta-res { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 4.5rem; padding: 0 .25rem; font-weight: 700; text-decoration: none; }
+.ta-cell.is-booked .ta-res { color: #fff; }
+.ta-cell.is-pending .ta-res { color: #78350f; }
+.ta-sum { text-align: center; padding: 0 .5rem; color: var(--ssw-ink); }
+.ta-count { text-align: center; font-weight: 700; color: #047857; height: 1.75rem; }
+.ta-count.is-zero { color: #b45309; background: #fff7ed; border-radius: 8px; }
+.ta-grid tfoot .ta-name { font-weight: 700; color: var(--ssw-muted); }
+.ta-note { margin-top: .5rem; font-size: .75rem; color: var(--ssw-muted); }

@@ -216,6 +216,7 @@ class ReservationCalendar extends Page
     {
         return [
             Action::make('today')->label('วันนี้')->icon('heroicon-o-calendar')->color('gray')->action(fn () => $this->goToday()),
+            Action::make('trainers')->label('เวลาว่างเทรนเนอร์')->icon('heroicon-o-user-group')->color('gray')->url(fn () => TrainerAvailability::getUrl(['d' => $this->date])),
             Action::make('list')->label('ดูเป็นรายการ')->icon('heroicon-o-table-cells')->color('gray')->url(ReservationResource::getUrl('index')),
         ];
     }

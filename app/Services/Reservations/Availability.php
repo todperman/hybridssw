@@ -253,6 +253,19 @@ class Availability
     }
 
     /** @param  Collection<int, TrainerAvailability>  $windows */
+    /**
+     * สถานะตามตารางของ Trainer ในชั่วโมงนี้ (ไม่ดูงานที่จองไว้): free = อยู่ในเวลาว่าง, leave = ลา, off = ไม่ได้เปิดเวลา
+     * ใช้ความสัมพันธ์ availabilities และ timeOffs ที่โหลดไว้แล้ว เพื่อวาดตารางหลายคนหลายชั่วโมงโดยไม่ถามฐานข้อมูลซ้ำ
+     */
+    public function scheduleState(Trainer $trainer, CarbonImmutable $slot): string
+    {
+        if ($this->insideTimeOff($slot, $trainer->timeOffs)) {
+            return 'leave';
+        }
+
+        return $this->insideWindows($slot, $trainer->availabilities) ? 'free' : 'off';
+    }
+
     protected function insideWindows(CarbonImmutable $slot, Collection $windows): bool
     {
         $from = $slot->hour * 60 + $slot->minute;
