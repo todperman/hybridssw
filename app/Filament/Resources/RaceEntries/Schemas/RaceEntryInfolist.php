@@ -34,8 +34,8 @@ class RaceEntryInfolist
                         ->helperText(fn (RaceEntry $record) => $record->cancel_reason ? 'เหตุผล: '.$record->cancel_reason : null),
                     TextEntry::make('bib')->label('BIB')->state(fn (RaceEntry $record) => $record->bibLabel())->placeholder('ยังไม่กำหนด'),
                     TextEntry::make('cards')->label('การ์ดจับเวลา')
-                        ->state(fn (RaceEntry $record) => $record->heldCards()->with('athlete')->orderBy('id')->get()
-                            ->map(fn (RaceCard $c) => $c->minor.' · '.$c->athlete->fullName())->all())
+                        ->state(fn (RaceEntry $record) => $record->cards()->real()->with('athlete')->orderBy('id')->get()
+                            ->map(fn (RaceCard $c) => $c->minor.' · '.$c->athlete->fullName().($c->released_at ? ' · คืน '.$c->released_at->format('H:i').' น.' : ''))->all())
                         ->listWithLineBreaks()->placeholder('ยังไม่ลงทะเบียน'),
                     TextEntry::make('amount')->label('ยอด')->money('THB')
                         ->helperText(fn (RaceEntry $record) => collect([

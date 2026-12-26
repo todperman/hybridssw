@@ -203,12 +203,46 @@ class RaceTimingController extends Controller
                 ];
             })
             ->values()->all();
+        $history = $this->cardHistory($race);
 
-        return $this->registry($request, $tags, fn () => [
+        return $this->registry($request, [$tags, $history], fn () => [
             'tags' => $tags,
+            'history' => $history,
             'count' => count($tags),
             'refreshedAt' => self::iso(now()),
         ]);
+    }
+
+    /**
+     * ใครถือการ์ดใบไหนช่วงไหน การ์ดใช้วน Minor เดียวจึงมีหลายคนในวันเดียว
+     * เวลาที่อ่านได้เป็นของคนที่ from <= t < until (from ว่าง = คนแรกของการ์ดใบนั้น นับตั้งแต่ต้นวัน)
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function cardHistory(Race $race): array
+    {
+        return $race->cards()->real()->with(['entry', 'athlete'])->orderBy('id')->get()
+            ->filter(fn (RaceCard $c) => (bool) $c->entry?->isConfirmed())
+            ->groupBy('minor')->sortKeys()
+            ->flatMap(function (Collection $cards) {
+                $cards = $cards->sortBy(fn (RaceCard $c) => [$c->countsFrom()->getTimestamp(), $c->id])->values();
+
+                return $cards->map(function (RaceCard $c, int $i) use ($cards) {
+                    // คนใหม่รับต่อเมื่อไร ช่วงของคนก่อนจบทันที (ทีมคู่ที่ใช้เลขเดียวกันถือพร้อมกันได้)
+                    $next = $cards->slice($i + 1)->first(fn (RaceCard $n) => $n->race_entry_id !== $c->race_entry_id);
+
+                    return [
+                        'minor' => $c->minor,
+                        'bibNumber' => ctype_digit((string) $c->entry->bib) ? (int) $c->entry->bib : null,
+                        'bibLabel' => $c->entry->bibLabel(),
+                        'ownerName' => $c->athlete->fullName(),
+                        'reference' => $c->entry->reference,
+                        'from' => $i === 0 ? null : self::iso($c->countsFrom()),
+                        'until' => self::iso(collect([$c->released_at, $next?->countsFrom()])->filter()->min()),
+                    ];
+                });
+            })
+            ->values()->all();
     }
 
     /** ตอบทะเบียนพร้อม ETag และจำไว้ว่า Race server ดึงไปล่าสุดเมื่อไร (แดชบอร์ดแสดงเวลาซิงก์) */

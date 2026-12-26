@@ -7,7 +7,7 @@ race_bridge: ส่งการอ่านการ์ดจากวง LAN �
 - ฟัง hyb/reader/+/hit และ hyb/reader/+/hb จาก broker ในวง LAN
 - เขียนทุก hit ลงคิวในไฟล์ SQLite ก่อนตอบรับ broker เน็ตหลุดหรือเครื่องดับ ข้อมูลไม่หาย
 - ส่งขึ้นเว็บเป็นชุดทุก 1 วินาที ลบออกจากคิวเมื่อเว็บตอบ 200 เท่านั้น ส่งซ้ำได้ เว็บกันซ้ำด้วย r + boot + seq
-- ส่งสถานะเครื่องอ่านทุก 30 วินาที และดึงทะเบียนการ์ดมาเก็บเป็น tags.json ทุก 60 วินาที
+- ส่งสถานะเครื่องอ่านทุก 30 วินาที และดึงทะเบียนการ์ดมาเก็บเป็น tags.json ทุก 15 วินาที
 
 ใช้ Python 3.9 ขึ้นไป ไม่ต้องติดตั้งแพ็กเกจเพิ่ม ตั้งค่าใน bridge.ini (ดู bridge.example.ini)
 ทุกการเชื่อมต่ออินเทอร์เน็ตเป็นขาออก ไม่ต้องเปิดพอร์ตใด ๆ ที่ router
@@ -31,11 +31,11 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "race-bridge 1.0"
+VERSION = "race-bridge 1.1"
 BATCH = 300
 SEND_EVERY = 1.0
 HEARTBEAT_EVERY = 30.0
-TAGS_EVERY = 60.0
+TAGS_EVERY = 15.0  # การ์ดใช้วน เจ้าของเปลี่ยนได้ตลอดวัน
 READER_STALE = 45.0
 MAX_BACKOFF = 30.0
 
@@ -313,7 +313,7 @@ class Bridge:
         self.web.call("POST", "heartbeat", body)
 
     def pull_tags(self, etag: str) -> str:
-        """ทะเบียน Minor ชื่อ BIB จากเว็บ เก็บเป็นไฟล์ให้ระบบในวง LAN อ่าน เน็ตหลุดก็ใช้ชุดล่าสุดได้"""
+        """ทะเบียน Minor ชื่อ BIB และประวัติการถือการ์ดจากเว็บ เก็บเป็นไฟล์ให้ระบบในวง LAN อ่าน เน็ตหลุดก็ใช้ชุดล่าสุดได้"""
         status, data, headers = self.web.call("GET", "tags", headers={"If-None-Match": etag} if etag else {})
         if status != 200:
             return etag

@@ -4,7 +4,9 @@ namespace App\Livewire\Race;
 
 use App\Enums\RaceStatus;
 use App\Models\Race;
+use App\Models\RaceCategory;
 use App\Support\RaceLiveBoard;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 use Livewire\Attributes\Url;
@@ -12,7 +14,8 @@ use Livewire\Component;
 
 /**
  * ผลสดของงานแข่ง (สาธารณะ) จากเวลาผ่านประตูที่ Race server ส่งเข้ามา รีเฟรชเองทุก 5 วินาที
- * ?screen=1 เป็นโหมดจอในสนาม: ตัวใหญ่ วนประเภททีละ 15 วินาที และมีรายการผ่านประตูล่าสุดพร้อมรูป
+ * ?screen=1 เป็นโหมดจอในสนาม: รูปและชื่อทีมตัวใหญ่ ทีละประเภท คนเปิดจอเลือกประเภทเอง ไม่วน
+ * เลือกแล้วประเภทอยู่ในลิงก์ (&category=) เปิดหลายจอคนละประเภทได้ และรีเฟรชแล้วยังอยู่ประเภทเดิม
  */
 class Live extends Component
 {
@@ -60,17 +63,24 @@ class Live extends Component
         $categories = $race->categories()->reorder()->orderBy('sort_order')->orderBy('id')->where('is_active', true)->get();
 
         if ($this->screen) {
-            // จอในสนาม: วนเฉพาะประเภทที่มีคนออกตัวแล้ว (ยังไม่มีใครออกตัวก็วนทุกประเภท)
-            $live = $categories->filter(fn ($c) => $board->rowsFor($c->id)->whereIn('status', ['running', 'finished'])->isNotEmpty())->values();
-            $rotation = $live->isNotEmpty() ? $live : $categories;
-            $current = $rotation->isNotEmpty() ? $rotation[intdiv(now()->timestamp, 15) % $rotation->count()] : null;
+            $current = $categories->firstWhere('id', $this->category) ?? $this->screenCategory($race, $board, $categories);
+            // จำไว้ในหน้า จอจึงไม่เปลี่ยนประเภทเองตอนรีเฟรชข้อมูล
+            $this->category = $current?->id;
+            $rows = $current ? $board->rowsFor($current->id) : collect();
+            $podium = $rows->whereNotNull('rank')->take(3)->values();
 
             return view('livewire.race.live-screen', [
                 'race' => $race,
                 'board' => $board,
+                'categories' => $categories,
                 'current' => $current,
-                'rows' => $current ? $board->rowsFor($current->id)->take(10) : collect(),
-                'latest' => $board->latest(7),
+                'window' => $current ? $race->startWindow($current->id) : null,
+                'counts' => $board->counts($current?->id),
+                'podium' => $podium,
+                'rest' => $rows->slice($podium->count())->values(),
+                // คนละหนึ่งช่อง: จุดล่าสุดของแต่ละคน
+                'latest' => $current ? $board->latest(60, $current->id)->unique(fn (array $p) => $p['entry']->id)->take(4)->values() : collect(),
+                'rehearsal' => $rehearsal,
             ])->layout('layouts.race-monitor', ['title' => 'จอผลสด · '.$race->title()]);
         }
 
@@ -86,5 +96,26 @@ class Live extends Component
             'rows' => $rows,
             'rehearsal' => $rehearsal,
         ])->layout('layouts.race-monitor', ['title' => 'ผลสด · '.$race->title()]);
+    }
+
+    /**
+     * ประเภทที่ขึ้นตอนเปิดจอโดยยังไม่ได้เลือก: ประเภทที่เพิ่งมีคนผ่านประตู ไม่มีก็ดูจากช่วงปล่อยตัวตอนนี้ ไม่มีอีกก็ประเภทแรก
+     *
+     * @param  Collection<int, RaceCategory>  $categories
+     */
+    protected function screenCategory(Race $race, RaceLiveBoard $board, Collection $categories): ?RaceCategory
+    {
+        $active = $board->latest(50)->first(fn (array $p) => $categories->contains('id', $p['entry']->race_category_id));
+
+        if ($active) {
+            return $categories->firstWhere('id', $active['entry']->race_category_id);
+        }
+
+        $clock = $board->now->format('H:i');
+        $slot = $race->event_starts_at?->isSameDay($board->now)
+            ? collect($race->scheduleRows())->first(fn (array $s) => $s['end'] && $s['start'] <= $clock && $clock < $s['end'] && $s['category_ids'])
+            : null;
+
+        return ($slot ? $categories->first(fn (RaceCategory $c) => in_array($c->id, $slot['category_ids'], true)) : null) ?? $categories->first();
     }
 }

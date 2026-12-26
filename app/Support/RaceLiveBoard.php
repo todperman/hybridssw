@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\RaceEntryStatus;
 use App\Models\Race;
+use App\Models\RaceCard;
 use App\Models\RaceEntry;
 use App\Models\RacePassing;
 use App\Models\RaceReader;
@@ -60,6 +61,12 @@ final class RaceLiveBoard
             ->get();
         $this->results = $race->results()->get()->keyBy('race_entry_id');
         $this->timeline = RaceTimeline::build($race, $this->entries, $rehearsal);
+    }
+
+    /** @return Collection<int, RaceEntry> ใบที่ชำระแล้วทั้งหมด */
+    public function entries(): Collection
+    {
+        return $this->entries;
     }
 
     public function hasData(): bool
@@ -219,6 +226,28 @@ final class RaceLiveBoard
         };
     }
 
+    /**
+     * แต่ละสถานีของแถวนี้ถึงไหนแล้ว: done ผ่านแล้ว · in อยู่ในสถานี · next กำลังวิ่งไป · todo ยังไม่ถึง
+     * ดูจากจุดล่าสุดที่ผ่าน สถานีที่ไม่มีเครื่องอ่านจึงนับว่าผ่านเมื่อผ่านจุดถัดไป
+     *
+     * @return list<array{name: string, icon: string, state: string}>
+     */
+    public function stationStates(array $row): array
+    {
+        $running = $row['status'] === 'running';
+
+        return array_map(function (array $s, int $i) use ($row, $running) {
+            $in = $this->order['ST'.($i + 1).'-IN'];
+
+            return ['name' => $s['name'], 'icon' => $s['icon'] ?? 'kettlebell', 'state' => match (true) {
+                $row['progress'] > $in => 'done',
+                $running && $row['progress'] === $in => 'in',
+                $running && $row['progress'] === $in - 1 => 'next',
+                default => 'todo',
+            }];
+        }, $this->race->stationList(), array_keys($this->race->stationList()));
+    }
+
     /** คนแรกเข้าเส้นชัยนานเกินนี้แล้วยังไม่เห็นคนที่สอง ให้ทีมงานตรวจ (กติกาให้วิ่งไปด้วยกัน) */
     public const PARTNER_WAIT_SECONDS = 120;
 
@@ -234,10 +263,60 @@ final class RaceLiveBoard
             ->sortBy(fn (array $r) => $r['partner']['at']->getTimestamp())->values();
     }
 
-    /** @return array{not_started: int, running: int, finished: int, out: int} */
-    public function counts(): array
+    /**
+     * คนที่ถือการ์ดใบนี้แข่งถึงไหนแล้ว ใช้ตัดสินว่าส่งการ์ดต่อให้คนถัดไปได้เลยหรือต้องถามก่อน
+     * ทีมคู่ดูทีละคน: คนแรกที่เข้าเส้นชัยแล้วส่งการ์ดต่อได้แม้อีกคนยังไม่เข้า
+     *
+     * @return array{done: bool, running: bool, at: ?CarbonImmutable, label: string}
+     */
+    public function cardState(RaceCard $card): array
     {
-        $byStatus = $this->rows()->countBy('status');
+        $row = $this->rows()->first(fn (array $r) => $r['entry']->id === $card->race_entry_id);
+
+        if (! $row) {
+            return ['done' => false, 'running' => false, 'at' => null, 'label' => self::STATUS_LABELS['not_started']];
+        }
+
+        $times = $this->timeline->entries[$card->race_entry_id] ?? ['times' => [], 'finishes' => []];
+        $finish = $times['finishes'][$card->minor] ?? ($row['status'] === 'finished' ? $times['times'][RaceCourse::FINISH] ?? null : null);
+        $at = $finish !== null ? self::at($finish) : null;
+        $done = $at !== null || ! in_array($row['status'], ['running', 'not_started'], true);
+
+        return [
+            'done' => $done,
+            'running' => ! $done && $row['status'] === 'running',
+            'at' => $at,
+            'label' => match (true) {
+                $at !== null => 'เข้าเส้นชัย '.$at->format('H:i').' น.',
+                $row['status'] === 'running' => 'กำลังแข่ง ล่าสุด'.$this->checkpointLabel($row['last_code']).' '.$row['last_at']?->format('H:i').' น.',
+                default => self::STATUS_LABELS[$row['status']],
+            },
+        ];
+    }
+
+    /**
+     * การ์ดที่น่าจะแจกให้คนใหม่ไปแล้วโดยยังไม่ได้ลงทะเบียน หรือลงทะเบียนหลังออกตัว
+     *
+     * @return Collection<int, array{minor: int, previous: ?RaceEntry, next: ?RaceEntry, card: ?int, starts: list<CarbonImmutable>, at: CarbonImmutable}>
+     */
+    public function handovers(): Collection
+    {
+        $entries = $this->entries->keyBy('id');
+
+        return collect($this->timeline->handovers)->map(fn (array $h) => [
+            'minor' => $h['minor'],
+            'previous' => $entries->get($h['previous']),
+            'next' => $h['next'] ? $entries->get($h['next']) : null,
+            'card' => $h['card'],
+            'starts' => array_map(self::at(...), $h['starts']),
+            'at' => self::at($h['at']),
+        ])->sortByDesc(fn (array $h) => $h['at']->getTimestamp())->values();
+    }
+
+    /** @return array{not_started: int, running: int, finished: int, out: int} */
+    public function counts(?int $categoryId = null): array
+    {
+        $byStatus = $this->rowsFor($categoryId)->countBy('status');
 
         return [
             'not_started' => (int) $byStatus->get('not_started', 0),
@@ -295,12 +374,12 @@ final class RaceLiveBoard
      *
      * @return Collection<int, array{entry: RaceEntry, code: string, label: string, at: CarbonImmutable}>
      */
-    public function latest(int $limit = 10): Collection
+    public function latest(int $limit = 10, ?int $categoryId = null): Collection
     {
-        $entries = $this->entries->keyBy('id');
+        $entries = $this->entries->when($categoryId, fn (Collection $all) => $all->where('race_category_id', $categoryId))->keyBy('id');
         $passes = [];
 
-        foreach ($this->timeline->entries as $id => $e) {
+        foreach (array_intersect_key($this->timeline->entries, $entries->all()) as $id => $e) {
             foreach ($e['times'] as $code => $ms) {
                 $passes[] = [$ms, $id, $code];
             }
@@ -368,17 +447,23 @@ final class RaceLiveBoard
             ->values();
     }
 
-    /** @return array{athletes: int, held: int, missing_checked_in: int, same_number: Collection<int, RaceEntry>} การ์ดที่แจกแล้วเทียบกับจำนวนผู้แข่ง */
+    /**
+     * การ์ดที่แจกแล้วเทียบกับจำนวนผู้แข่ง คนที่แข่งเสร็จและคืนการ์ดแล้วนับว่าได้การ์ดแล้ว
+     *
+     * @return array{athletes: int, given: int, held: int, missing_checked_in: int, same_number: Collection<int, RaceEntry>}
+     */
     public function cards(): array
     {
-        $held = $this->race->cards()->held()->get(['race_entry_id', 'race_athlete_id', 'minor']);
-        $holders = $held->pluck('race_athlete_id')->flip();
+        $given = $this->race->cards()->real()->get(['race_entry_id', 'race_athlete_id', 'minor', 'released_at']);
+        $held = $given->whereNull('released_at');
+        $holders = $given->pluck('race_athlete_id')->flip();
         $same = $held->groupBy('race_entry_id')->filter(fn (Collection $c) => $c->count() > 1 && $c->unique('minor')->count() === 1);
         $athletes = $this->entries->flatMap->athletes;
 
         return [
             'athletes' => $athletes->count(),
-            'held' => $athletes->filter(fn ($a) => $holders->has($a->id))->count(),
+            'given' => $athletes->filter(fn ($a) => $holders->has($a->id))->count(),
+            'held' => $held->count(),
             'missing_checked_in' => $this->entries->whereNotNull('checked_in_at')
                 ->filter(fn (RaceEntry $e) => $e->athletes->contains(fn ($a) => ! $holders->has($a->id)))->count(),
             // ทีมคู่ที่สองใบเลขเดียวกัน แยกไม่ออกว่าใครเข้าเส้นชัย

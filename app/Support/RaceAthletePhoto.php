@@ -110,16 +110,20 @@ class RaceAthletePhoto
         return URL::temporarySignedRoute('race.photo-preview', now()->addMinutes(30)->endOfHour(), ['f' => bin2hex($upload->getFilename())], absolute: false);
     }
 
-    /**
-     * รูปแทนของผู้แข่งที่ยังไม่มีรูป: วงกลมพร้อมอักษรแรกของชื่อ (SVG ในหน้าเอง ไม่เรียกบริการภายนอก)
-     * ชื่อไทยที่ขึ้นต้นด้วยสระหน้า (เ แ โ ใ ไ) ใช้สองตัวแรก เช่น "เอ"
-     */
-    public static function placeholder(?string $firstName): string
+    /** อักษรแรกของชื่อ ชื่อไทยที่ขึ้นต้นด้วยสระหน้า (เ แ โ ใ ไ) ใช้สองตัวแรก เช่น "เอ" */
+    public static function initial(?string $firstName): string
     {
         $name = trim((string) $firstName);
         $first = mb_substr($name, 0, 1);
         $initial = preg_match('/^[\x{0E40}-\x{0E44}]$/u', $first) ? mb_substr($name, 0, 2) : $first;
-        $initial = e(mb_strtoupper($initial !== '' ? $initial : '?'));
+
+        return mb_strtoupper($initial !== '' ? $initial : '?');
+    }
+
+    /** รูปแทนของผู้แข่งที่ยังไม่มีรูป: วงกลมพร้อมอักษรแรกของชื่อ (SVG ในหน้าเอง ไม่เรียกบริการภายนอก) */
+    public static function placeholder(?string $firstName): string
+    {
+        $initial = e(self::initial($firstName));
 
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
             .'<rect width="64" height="64" fill="#e3edf2"/>'

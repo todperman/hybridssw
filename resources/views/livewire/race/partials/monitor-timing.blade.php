@@ -9,6 +9,9 @@
     $cards = $board->cards();
     $points = $board->readerPoints();
     $stalled = $board->stalledPairs();
+    $stock = \App\Support\RaceCardStock::build($race, $board);
+    $handovers = $board->handovers();
+    $nextWindow = $stock->next();
     $deskUrl = fn ($e) => route('race.cards', ['slug' => $race->slug, 'entry' => $e->reference]);
     $readers = $points->flatMap(fn ($p) => $p['readers']);
     $onlineReaders = $readers->filter->isOnline()->count();
@@ -22,6 +25,11 @@
     };
     $list = fn ($items) => collect($items)->take(12)->implode(', ').(count($items) > 12 ? ' …' : '');
     $issues = array_filter([
+        $handovers->isNotEmpty() ? ['icon' => 'lucide-id-card', 'title' => 'การ์ดที่ใช้ต่อแต่ลงทะเบียนไม่ทัน '.$handovers->count().' ใบ', 'text' => 'เจ้าของเดิมเข้าเส้นชัยหรือคืนแล้ว แต่การ์ดยังวิ่งอยู่ในสนาม ลงทะเบียนให้คนใหม่ แล้วเลือกเวลาออกตัวในใบสมัครนั้น',
+            'links' => $handovers->take(12)->map(fn ($h) => $h['next']
+                ? ['การ์ด '.$h['minor'].' BIB '.($h['next']->bibLabel() ?? '–').' เลือกเวลาออกตัว', $deskUrl($h['next'])]
+                : ['การ์ด '.$h['minor'].' ยังไม่มีเจ้าของใหม่ เห็นล่าสุด '.$h['at']->format('H:i').' น.', route('race.cards', $race->slug)])->all()] : null,
+        $nextWindow && $nextWindow['short'] && $cards['given'] ? ['icon' => 'lucide-layers', 'title' => 'การ์ดไม่พอสำหรับ'.$nextWindow['title'].' ขาด '.$nextWindow['short'].' ใบ', 'text' => 'ต้องแจกอีก '.$nextWindow['waiting'].' ใบ พร้อมแจก '.$stock->count('ready').' ใบ เข้าเส้นชัยแล้วรอคืน '.$stock->count('collect').' ใบ', 'url' => route('race.cards', ['slug' => $race->slug, 'mode' => 'stock']), 'link' => 'ดูการ์ดทั้งหมด'] : null,
         $stalled->isNotEmpty() ? ['icon' => 'lucide-user-round-search', 'title' => 'ทีมคู่เข้าเส้นชัยคนเดียว '.$stalled->count().' ทีม', 'text' => 'เวลาทีมหยุดเมื่อคนที่สองเข้า ถ้าเข้าแล้วแต่การ์ดอ่านไม่ติด เปิดทีมนั้นแล้วใส่เวลาเอง',
             'links' => $stalled->take(12)->map(fn ($r) => ['BIB '.($r['entry']->bibLabel() ?? '–').' รอ '.(int) $r['partner']['at']->diffInMinutes($board->now).' นาที', $deskUrl($r['entry'])])->all()] : null,
         $cards['same_number']->isNotEmpty() ? ['icon' => 'lucide-copy', 'title' => 'ทีมคู่ที่การ์ดสองใบเลขเดียวกัน '.$cards['same_number']->count().' ทีม', 'text' => 'ระบบแยกไม่ออกว่าใครเข้าเส้นชัย จะหยุดเวลาที่คนแรก เปลี่ยนเป็นคนละเลขก่อนออกตัว',
@@ -29,7 +37,7 @@
         $timing['unknown_minors'] ? ['icon' => 'lucide-id-card', 'title' => 'การ์ดที่ไม่อยู่ในทะเบียน '.count($timing['unknown_minors']).' ใบ', 'text' => 'Minor '.$list($timing['unknown_minors']).' ถูกอ่านแล้วแต่ยังไม่รู้ว่าเป็นของใคร ลงทะเบียนแล้วเวลาที่ผ่านมาจะขึ้นให้เอง', 'url' => route('race.cards', $race->slug), 'link' => 'ลงทะเบียนการ์ด'] : null,
         $timing['unmapped_readers'] ? ['icon' => 'lucide-map-pin-off', 'title' => 'เครื่องอ่านที่ยังไม่จับคู่จุด '.count($timing['unmapped_readers']).' ตัว', 'text' => 'Reader '.$list($timing['unmapped_readers']).' อ่านการ์ดได้แล้ว แต่ยังไม่ได้บอกว่าอยู่สถานีไหน เวลาจึงยังไม่นับ', 'url' => $raceAdmin, 'link' => 'เลือกจุดในแท็บเครื่องอ่านและสถานี'] : null,
         $timing['unmatched'] ? ['icon' => 'lucide-circle-help', 'title' => 'BIB ไม่ตรงใบสมัคร '.count($timing['unmatched']).' เลข', 'text' => $list($timing['unmatched']).' ตรวจการ์ดที่แจก หรือออก BIB ให้ใบสมัครที่ยังไม่มี', 'url' => route('race.cards', $race->slug), 'link' => 'ดูการ์ดและ BIB'] : null,
-        $cards['held'] && $cards['missing_checked_in'] ? ['icon' => 'lucide-user-round-x', 'title' => 'เช็กอินแล้วแต่การ์ดยังไม่ครบ '.$cards['missing_checked_in'].' ใบสมัคร', 'text' => 'ถ้าออกตัวโดยไม่มีการ์ด จะไม่มีเวลา', 'url' => route('race.cards', $race->slug), 'link' => 'ลงทะเบียนการ์ด'] : null,
+        $cards['given'] && $cards['missing_checked_in'] ? ['icon' => 'lucide-user-round-x', 'title' => 'เช็กอินแล้วแต่การ์ดยังไม่ครบ '.$cards['missing_checked_in'].' ใบสมัคร', 'text' => 'ถ้าออกตัวโดยไม่มีการ์ด จะไม่มีเวลา', 'url' => route('race.cards', $race->slug), 'link' => 'ลงทะเบียนการ์ด'] : null,
     ]);
 @endphp
 
@@ -74,9 +82,10 @@
         </div>
 
         <div>
-            <p class="text-[13px] text-[var(--m-muted)]">มีการ์ดแล้ว</p>
-            <p class="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-white">{{ number_format($cards['held']) }}<span class="text-[16px] font-medium text-[var(--m-muted)]"> / {{ number_format($cards['athletes']) }} คน</span></p>
-            <p class="mt-1.5 text-[13px] text-[var(--m-muted)]">{{ $timing['registry_at'] ? 'Race server ดึงทะเบียนล่าสุด '.$timing['registry_at']->format('H:i:s').' น.' : 'Race server ยังไม่เคยดึงทะเบียน' }}</p>
+            <p class="text-[13px] text-[var(--m-muted)]">ได้การ์ดแล้ว</p>
+            <p class="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-white">{{ number_format($cards['given']) }}<span class="text-[16px] font-medium text-[var(--m-muted)]"> / {{ number_format($cards['athletes']) }} คน</span></p>
+            <p class="mt-1.5 text-[13px] tabular-nums text-[var(--m-muted)]">พร้อมแจก {{ number_format($stock->count('ready')) }} ใบ · รอคืน {{ number_format($stock->count('collect')) }} ใบ</p>
+            <p class="text-[13px] text-[var(--m-muted)]">{{ $timing['registry_at'] ? 'Race server ดึงทะเบียนล่าสุด '.$timing['registry_at']->format('H:i:s').' น.' : 'Race server ยังไม่เคยดึงทะเบียน' }}</p>
         </div>
 
         <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-[14px]">

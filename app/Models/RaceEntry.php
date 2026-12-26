@@ -161,6 +161,28 @@ class RaceEntry extends Model
         return $this->athletes->sortBy('position')->map(fn (RaceAthlete $a) => $a->fullName())->filter()->implode($glue) ?: $this->reference;
     }
 
+    /** ชื่อต้นของทุกคน เช่น "สมชาย & สมหญิง" ใช้ที่ที่ชื่อเต็มยาวเกิน */
+    public function firstNames(string $glue = ' & '): string
+    {
+        return $this->athletes->sortBy('position')->map(fn (RaceAthlete $a) => trim((string) $a->first_name))->filter()->implode($glue) ?: $this->reference;
+    }
+
+    /** ชื่อตัวใหญ่บนจอในสนาม: ชื่อทีม ถ้าไม่ได้ตั้งไว้ คู่ใช้ชื่อต้นสองคน เดี่ยวใช้ชื่อเต็ม */
+    public function screenName(): string
+    {
+        return $this->team_name ?: ($this->athletes->count() > 1 ? $this->firstNames() : $this->athleteNames());
+    }
+
+    /** บรรทัดรองใต้ชื่อบนจอ: มีชื่อทีมแล้วบอกว่าใครอยู่ในทีม คู่ที่ไม่มีชื่อทีมบอกชื่อเต็ม เดี่ยวไม่ต้องซ้ำ */
+    public function screenPeople(bool $full = false): ?string
+    {
+        return match (true) {
+            filled($this->team_name) => $full ? $this->athleteNames() : $this->firstNames(),
+            $this->athletes->count() > 1 => $this->athleteNames(),
+            default => null,
+        };
+    }
+
     /** ชื่อที่ใช้เรียกใบสมัคร: ชื่อทีม (ถ้ามี) ตามด้วยชื่อผู้แข่งทุกคน */
     public function displayName(): string
     {

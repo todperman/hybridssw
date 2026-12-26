@@ -597,6 +597,43 @@ class Race extends Model
         return [$day->copy()->setTimeFromTimeString($window['start']), $day->copy()->setTimeFromTimeString($window['end'])];
     }
 
+    /** จำนวนเลขการ์ดสูงสุดต่องาน กันพิมพ์ช่วงกว้างผิด เช่น 1-60000 */
+    public const CARD_NUMBERS_MAX = 2000;
+
+    /**
+     * เลขการ์ดที่มีของงานนี้จาก "1-60, 101-120" (ว่าง = ยังไม่ตั้ง)
+     *
+     * @return list<int>
+     */
+    public function cardNumberList(): array
+    {
+        return self::parseCardNumbers($this->card_numbers) ?? [];
+    }
+
+    /** @return list<int>|null null = รูปแบบผิด นอกช่วง หรือมากเกินไป */
+    public static function parseCardNumbers(?string $text): ?array
+    {
+        $numbers = [];
+
+        foreach (preg_split('/[\s,]+/', trim((string) preg_replace('/\s*[-–]\s*/u', '-', (string) $text)), -1, PREG_SPLIT_NO_EMPTY) as $part) {
+            if (! preg_match('/^(\d{1,5})(?:-(\d{1,5}))?$/', $part, $m)) {
+                return null;
+            }
+
+            [$from, $to] = [(int) $m[1], (int) ($m[2] ?? $m[1])];
+
+            if ($from < 1 || $to < $from || $to > RaceCard::MINOR_MAX || count($numbers) + $to - $from >= self::CARD_NUMBERS_MAX) {
+                return null;
+            }
+
+            $numbers += array_fill_keys(range($from, $to), true);
+        }
+
+        ksort($numbers);
+
+        return array_keys($numbers);
+    }
+
     /** "9.00" "09:00" "9:00" → "09:00" อย่างอื่นคืน null */
     public static function clockTime(mixed $value): ?string
     {

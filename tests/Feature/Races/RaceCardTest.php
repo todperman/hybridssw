@@ -295,7 +295,7 @@ class RaceCardTest extends TestCase
         $this->assertSame([RaceCard::REPLACED, 90], [$a->cards()->orderBy('id')->first()->release_reason, $a->heldCards()->sole()->minor]);
 
         // คืนแล้วไปอยู่กับคนใหม่ เวลาหลังจากนั้นเป็นของคนใหม่
-        app(RaceCardService::class)->returnByMinor($this->race, 90, $this->staff);
+        app(RaceCardService::class)->returnByMinor($this->race, 90, $this->staff, confirmed: true);
         $this->give($c, 90);
         $this->travelTo(CarbonImmutable::parse('2027-02-20 08:30'));
         $this->send([$this->hit('A1', 90, '08:10:00'), $this->hit('A2', 90, '08:14:00')]);
@@ -399,9 +399,9 @@ class RaceCardTest extends TestCase
             ->call('clear')->set('search', '007')->call('submitSearch')->assertSet('selected', $solo->reference);
         $this->assertNotNull($pair->fresh()->checked_in_at);
 
-        // การ์ดของคนอื่น: บอกชื่อคนที่ถือ
+        // การ์ดของคนที่ยังไม่ได้แข่ง: บอกชื่อคนที่ถือและยังไม่ลงให้
         $mine = $solo->athletes->first();
-        $desk->set('minor.'.$mine->id, '101')->call('register', $mine->id)->assertSee('การ์ด 101 เป็นของ มานะ');
+        $desk->set('minor.'.$mine->id, '101')->call('register', $mine->id)->assertSee('การ์ด 101 ยังเป็นของ มานะ')->assertSee('เลขผิด ใส่ใหม่')->call('confirmNo')->assertDontSee('ยังเป็นของ');
         $this->assertSame(0, $solo->cards()->count());
 
         // ส่ง id ผู้แข่งของใบอื่นที่ไม่ได้เปิดอยู่ไม่ได้

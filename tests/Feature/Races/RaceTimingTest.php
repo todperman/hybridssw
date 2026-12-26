@@ -224,6 +224,75 @@ class RaceTimingTest extends TestCase
     }
 
     #[Test]
+    public function the_venue_screen_stays_on_the_chosen_category_and_never_rotates(): void
+    {
+        $race = $this->makeRace();
+        [$men, $women] = [$this->category($race, 'เดี่ยว ชาย'), $this->category($race, 'เดี่ยว หญิง')];
+        $this->racer($race, 'เดี่ยว ชาย', '7', 'ฟ้าใส');
+        $this->racer($race, 'เดี่ยว หญิง', '8', 'น้ำฝน');
+        $this->pass($race, '7', 'START', '2027-02-20 07:30:00');
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 07:31:00'));
+
+        // ยังไม่ได้เลือก: ขึ้นประเภทที่เพิ่งมีคนผ่านประตู
+        $screen = Livewire::withQueryParams(['screen' => 'true'])->test(Live::class, ['slug' => $race->slug])
+            ->assertSet('category', $men->id)->assertSee('ฟ้าใส')->assertDontSee('น้ำฝน');
+
+        // อีกประเภทเริ่มแข่ง เวลาผ่านไปนาน จอยังอยู่ที่เดิม
+        $this->pass($race, '8', 'START', '2027-02-20 07:32:00');
+
+        foreach (['07:32:05', '07:32:20', '07:32:35', '07:47:00'] as $time) {
+            $this->travelTo(CarbonImmutable::parse('2027-02-20 '.$time));
+            $screen->call('$refresh')->assertSet('category', $men->id)->assertSee('ฟ้าใส')->assertDontSee('น้ำฝน');
+        }
+
+        $screen->call('chooseCategory', $women->id)->assertSee('น้ำฝน')->assertDontSee('ฟ้าใส');
+
+        // ลิงก์ที่ระบุประเภทเปิดตรงประเภทนั้น ประเภทที่ไม่มีจริงกลับไปใช้ค่าตั้งต้น
+        $this->get(route('race.live', ['slug' => $race->slug, 'screen' => 'true', 'category' => $men->id]))->assertOk()->assertSee('ฟ้าใส')->assertDontSee('น้ำฝน');
+        $this->get(route('race.live', ['slug' => $race->slug, 'screen' => 1, 'category' => 999999]))->assertOk()->assertSee('น้ำฝน');
+    }
+
+    #[Test]
+    public function the_venue_screen_shows_photos_team_names_and_where_each_team_is(): void
+    {
+        $race = $this->makeRace();
+        $race->update(['schedule' => [['time' => '07:00', 'end' => '08:00', 'title' => 'คู่ ผสม', 'category_ids' => [$this->category($race, 'คู่ ผสม')->id]]]]);
+        $named = $this->racer($race, 'คู่ ผสม', '21', 'มานะ');
+        $plain = $this->racer($race, 'คู่ ผสม', '22', 'ปิติ');
+        $named->update(['team_name' => 'สายฟ้าปากน้ำโพ']);
+        $named->athletes()->where('position', 1)->update(['photo' => 'race-athletes/1/mana.jpg']);
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 07:05:00'));
+        $screen = Livewire::withQueryParams(['screen' => '1'])->test(Live::class, ['slug' => $race->slug]);
+
+        // ยังไม่มีใครออกตัว: เลือกประเภทจากช่วงปล่อยตัวตอนนี้ แสดงรูปและชื่อทุกทีม
+        $screen->assertSet('category', $this->category($race, 'คู่ ผสม')->id)->assertSee('ปล่อยตัว 07:00–08:00 น.')
+            ->assertSeeHtml('/media/race-athletes/1/mana.jpg')->assertSee('สายฟ้าปากน้ำโพ')->assertSee('มานะ & สมหญิง')
+            ->assertSee('ปิติ & สมหญิง')->assertSee('BIB 022')->assertDontSee('ผ่านประตูล่าสุด');
+
+        foreach (['START' => '07:10:00', 'ST1-IN' => '07:14:00', 'ST1-OUT' => '07:18:00', 'ST2-IN' => '07:22:00'] as $code => $time) {
+            $this->pass($race, '21', $code, '2027-02-20 '.$time);
+        }
+
+        foreach (['START' => '07:11:00', 'ST1-IN' => '07:15:00', 'ST1-OUT' => '07:20:00'] as $code => $time) {
+            $this->pass($race, '22', $code, '2027-02-20 '.$time);
+        }
+
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 07:25:00'));
+        $screen->call('$refresh')->assertSeeHtmlInOrder(['สายฟ้าปากน้ำโพ', '15:00', 'เข้า Sled Push', 'ปิติ &amp; สมหญิง', '14:00', 'ออก SkiErg', 'ผ่านประตูล่าสุด'])
+            ->assertSee('ผ่านแล้ว 1 จาก 8 สถานี');
+
+        $board = new RaceLiveBoard($race->fresh());
+        $states = fn (RaceEntry $e) => array_column($board->stationStates($board->rows()->first(fn ($r) => $r['entry']->id === $e->id)), 'state');
+        $this->assertSame(['done', 'in', 'todo', 'todo', 'todo', 'todo', 'todo', 'todo'], $states($named));
+        $this->assertSame(['done', 'next', 'todo', 'todo', 'todo', 'todo', 'todo', 'todo'], $states($plain));
+        $this->assertSame(['not_started' => 0, 'running' => 2, 'finished' => 0, 'out' => 0], $board->counts($this->category($race, 'คู่ ผสม')->id));
+        $this->assertSame(0, $board->counts($this->category($race, 'เดี่ยว ชาย')->id)['running']);
+
+        // ประเภทที่ยังไม่มีผู้แข่งก็เปิดได้
+        $screen->call('chooseCategory', $this->category($race, 'คู่ ชาย')->id)->assertSee('ยังไม่มีผู้แข่งที่ชำระแล้วในประเภทนี้');
+    }
+
+    #[Test]
     public function the_dashboard_shows_whether_the_race_server_is_connected(): void
     {
         $race = $this->makeRace();
