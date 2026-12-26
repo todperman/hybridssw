@@ -174,6 +174,26 @@ class BookingWizard extends Component
             && app(ReservationService::class)->mayGoWithoutTrainer($this->participants, $this->guests());
     }
 
+    /**
+     * สิ่งที่ยังต้องเลือกก่อนกดจองได้ แสดงในแถบล่างแทนการปิดปุ่มเงียบ ๆ
+     * ชื่อ/เบอร์ผู้ติดตามไม่อยู่ในนี้ ตรวจตอนกดแล้วขึ้นข้อความใต้ช่อง
+     *
+     * @return array<int, string>
+     */
+    public function missingSteps(): array
+    {
+        return array_values(array_filter([
+            ! $this->priced ? 'สาขายังไม่ได้ตั้งราคา' : null,
+            ! $this->start ? 'เลือกเวลาเริ่ม' : null,
+            count($this->memberIds) === 0 ? 'เพิ่มผู้เข้าร่วม' : null,
+            count($this->memberIds) > 0 && ! $this->payerId ? 'เลือกผู้ชำระเงิน' : null,
+            $this->isTrainee() && $this->start && ! $this->trainerId && ! $this->noTrainer
+                // ไม่มีใครว่างเลยต้องบอกตรง ๆ ไม่งั้นคนจองจะนึกว่าระบบค้าง
+                ? ($this->trainers->isEmpty() ? 'ไม่มี Trainer ว่างเวลานี้ ลองเลือกเวลาอื่น' : 'เลือก Trainer')
+                : null,
+        ]));
+    }
+
     /** ผู้ติดตาม = คนที่มาทั้งหมด − สมาชิกที่เพิ่มไว้ */
     public function guests(): int
     {

@@ -170,13 +170,13 @@
                                 <div wire:key="guest-{{ $i }}" class="grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2">
                                     <span class="mt-3 text-center font-display text-[13px] font-bold text-muted">{{ $i + 1 }}</span>
                                     <div>
-                                        <input type="text" wire:model.blur="guestRows.{{ $i }}.name" placeholder="ชื่อเล่น" autocomplete="off" maxlength="60"
+                                        <input type="text" wire:model="guestRows.{{ $i }}.name" placeholder="ชื่อเล่น" autocomplete="off" maxlength="60"
                                                aria-label="ชื่อเล่นผู้ติดตามคนที่ {{ $i + 1 }}"
                                                class="min-h-[44px] w-full rounded-xl border-line bg-white text-sm @error('guestRows.'.$i.'.name') border-red-400 @enderror">
                                         @error('guestRows.'.$i.'.name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                                     </div>
                                     <div>
-                                        <input type="tel" wire:model.blur="guestRows.{{ $i }}.phone" placeholder="เบอร์มือถือ" autocomplete="off" inputmode="tel" maxlength="20"
+                                        <input type="tel" wire:model="guestRows.{{ $i }}.phone" placeholder="เบอร์มือถือ" autocomplete="off" inputmode="tel" maxlength="20"
                                                aria-label="เบอร์ผู้ติดตามคนที่ {{ $i + 1 }}"
                                                class="min-h-[44px] w-full rounded-xl border-line bg-white text-sm @error('guestRows.'.$i.'.phone') border-red-400 @enderror">
                                         @error('guestRows.'.$i.'.phone') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
@@ -359,13 +359,14 @@
             @if ($error)
                 <p class="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{{ $error }}</p>
             @endif
+            @php($missing = $this->missingSteps())
             <div class="flex items-center gap-3">
                 <div class="min-w-0 flex-1">
-                    <p class="truncate text-[13px] text-muted">
-                        @if ($start)
+                    <p class="truncate text-[13px] {{ $missing ? 'font-medium text-amber-700' : 'text-muted' }}">
+                        @if ($missing)
+                            ยังขาด: {{ implode(' · ', $missing) }}
+                        @elseif ($start)
                             {{ $selected->locale('th')->isoFormat('ddd D MMM') }} · {{ $start }}–{{ $this->startAt->addHours($hours)->format('H:i') }} · {{ $people }} คน
-                        @else
-                            เลือกเวลาเริ่มเพื่อดูสรุป
                         @endif
                     </p>
                     @php($q = $this->quote)
@@ -378,8 +379,9 @@
                         </button>
                     </p>
                 </div>
-                @php($guestsFilled = collect($guestRows)->every(fn ($g) => filled($g['name'] ?? null) && filled($g['phone'] ?? null)))
-                @php($ready = $priced && $start && $payerId && count($memberIds) > 0 && $guestsFilled && (! $trainee || $trainerId || $noTrainer))
+                {{-- ปุ่มกดได้เมื่อมีของที่ต้องเลือกครบ ส่วนชื่อ/เบอร์ผู้ติดตามตรวจตอนกด แล้วขึ้นข้อความใต้ช่องที่ขาด
+                     (ถ้าเอามาล็อกปุ่ม การแตะปุ่มทันทีหลังพิมพ์เบอร์จะโดนกลืน เพราะปุ่มยังไม่ทันเปิด) --}}
+                @php($ready = $missing === [])
                 <button type="button" wire:click="submit" wire:loading.attr="disabled" wire:target="submit"
                         @disabled(! $ready)
                         class="btn-grad shrink-0 px-5 py-3 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-50">

@@ -164,4 +164,39 @@ class GuestCountTest extends TestCase
 
         $this->actingAs($this->makeAdmin($gym))->get('/admin/reservations/'.$r->id)->assertOk()->assertSee('น้องเอ · 081-222-3333')->assertSee('รวมทั้งหมด 2 คน');
     }
+
+    #[Test]
+    public function the_book_button_says_what_is_missing_and_is_not_locked_by_guest_fields(): void
+    {
+        $gym = $this->gym();
+        $booker = $this->makeMember($gym);
+        $trainer = $this->makeAvailableTrainer($gym);
+
+        $page = Livewire::actingAs($booker->user)->test(BookingWizard::class);
+        $this->assertSame(['เลือกเวลาเริ่ม'], $page->instance()->missingSteps());
+        $page->assertSee('ยังขาด: เลือกเวลาเริ่ม');
+
+        $page->call('selectDay', $this->tomorrowAt()->toDateString())->call('pickStart', '18:00');
+        $this->assertSame(['เลือก Trainer'], $page->instance()->missingSteps());
+
+        // มีผู้ติดตามที่ยังไม่กรอก ปุ่มยังกดได้ แล้วขึ้นข้อความใต้ช่องแทน
+        $page->call('chooseTrainer', $trainer->id)->call('setPeople', 2);
+        $this->assertSame([], $page->instance()->missingSteps());
+        $page->call('submit')->assertHasErrors(['guestRows.0.name', 'guestRows.0.phone']);
+        $this->assertSame(0, Reservation::count());
+    }
+
+    #[Test]
+    public function the_bar_says_when_no_trainer_is_free_at_the_chosen_time(): void
+    {
+        $gym = $this->gym();
+        $booker = $this->makeMember($gym);
+
+        $page = Livewire::actingAs($booker->user)->test(BookingWizard::class)
+            ->call('selectDay', $this->tomorrowAt()->toDateString())
+            ->call('pickStart', '18:00');
+
+        $this->assertSame(['ไม่มี Trainer ว่างเวลานี้ ลองเลือกเวลาอื่น'], $page->instance()->missingSteps());
+        $page->assertSee('ยังขาด: ไม่มี Trainer ว่างเวลานี้');
+    }
 }
