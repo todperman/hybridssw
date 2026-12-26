@@ -189,9 +189,12 @@ class TrainerAvailabilityGrid
     }
 
     /**
-     * จำนวน Trainer ที่มีอย่างน้อยหนึ่งชั่วโมงจองได้ (Trainer ว่างและยิมว่าง) ต่อวัน ถามฐานข้อมูลครั้งเดียวทั้งช่วง
+     * สรุปรายวันสำหรับแถบเลือกวันของสมาชิก ถามฐานข้อมูลครั้งเดียวทั้งช่วง
+     * trainers = จำนวน Trainer ที่มีอย่างน้อยหนึ่งชั่วโมงจองได้ (Trainer ว่างและยิมว่าง)
+     * state: open = มีคนว่าง, full = มี Trainer เปิดรับแต่ถูกจองหมด, off = ไม่มี Trainer เปิดรับ (ไม่ได้ตั้งเวลาหรือลา),
+     *        closed = ยิมปิด, past = วันนี้ชั่วโมงที่เหลือผ่านไปหมดแล้ว
      *
-     * @return array<string, array{trainers: int, closed: bool}>
+     * @return array<string, array{trainers: int, state: string, closed: bool}>
      */
     public function memberStrip(Branch $branch, CarbonInterface $from, int $days): array
     {
@@ -203,12 +206,20 @@ class TrainerAvailabilityGrid
         $out = [];
 
         for ($d = $from; $d->lte($to); $d = $d->addDay()) {
-            $slots = array_filter($this->hours->slotsOn($branch, $d), fn ($s) => $s->gt(now()) && ! isset($gymLocked[$s->format('Y-m-d H:i')]));
+            $all = $this->hours->slotsOn($branch, $d);
+            $future = array_filter($all, fn ($s) => $s->gt(now()));
             $count = 0;
+            $scheduled = false;
 
             foreach ($trainers as $trainer) {
-                foreach ($slots as $slot) {
-                    if ($this->availability->scheduleState($trainer, $slot) === 'free'
+                foreach ($future as $slot) {
+                    if ($this->availability->scheduleState($trainer, $slot) !== 'free') {
+                        continue;
+                    }
+
+                    $scheduled = true;
+
+                    if (! isset($gymLocked[$slot->format('Y-m-d H:i')])
                         && ! $reservations->get($trainer->id, collect())->contains(fn (Reservation $r) => $r->starts_at->lte($slot) && $r->ends_at->gt($slot))) {
                         $count++;
 
@@ -217,7 +228,15 @@ class TrainerAvailabilityGrid
                 }
             }
 
-            $out[$d->toDateString()] = ['trainers' => $count, 'closed' => $this->hours->slotsOn($branch, $d) === []];
+            $state = match (true) {
+                $all === [] => 'closed',
+                $future === [] => 'past',
+                $count > 0 => 'open',
+                $scheduled => 'full',
+                default => 'off',
+            };
+
+            $out[$d->toDateString()] = ['trainers' => $count, 'state' => $state, 'closed' => $all === []];
         }
 
         return $out;

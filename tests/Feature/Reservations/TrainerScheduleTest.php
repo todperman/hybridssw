@@ -137,4 +137,37 @@ class TrainerScheduleTest extends TestCase
         $this->get('/member/trainers')->assertRedirect(route('login'));
         $this->actingAs($trainer->user)->get('/member/trainers')->assertStatus(403);
     }
+
+    #[Test]
+    public function the_day_strip_tells_full_apart_from_not_accepting_closed_and_past(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-28 21:30')); // จันทร์ ชั่วโมงสุดท้าย 21:00 เริ่มไปแล้ว
+        $gym = $this->makeGym(['booking_window_days' => 10]);
+        $gym->scheduleExceptions()->create(['date' => '2026-12-31', 'type' => 'closed']);
+
+        // Trainer คนเดียว รับงานเฉพาะอังคาร 18:00–19:00 และพุธ 18:00–19:00 ลาวันศุกร์
+        $t = $this->makeTrainer($gym);
+        $t->availabilities()->create(['day_of_week' => 2, 'start_time' => '18:00', 'end_time' => '19:00']);
+        $t->availabilities()->create(['day_of_week' => 3, 'start_time' => '18:00', 'end_time' => '19:00']);
+        $t->availabilities()->create(['day_of_week' => 5, 'start_time' => '18:00', 'end_time' => '19:00']);
+        $t->timeOffs()->create(['date' => '2027-01-01', 'start_time' => null, 'end_time' => null, 'reason' => 'ลา']);
+
+        // อังคารถูกจองแล้ว
+        $this->confirmManually($this->bookAsTrainee($gym, $this->makeMember($gym), [], $t, CarbonImmutable::parse('2026-12-29 18:00')));
+
+        $strip = app(TrainerAvailabilityGrid::class)->memberStrip($gym, CarbonImmutable::parse('2026-12-28'), 6);
+
+        $this->assertSame('past', $strip['2026-12-28']['state']);
+        $this->assertSame('full', $strip['2026-12-29']['state'], 'มี Trainer เปิดรับแต่ถูกจองหมด');
+        $this->assertSame('open', $strip['2026-12-30']['state']);
+        $this->assertSame(1, $strip['2026-12-30']['trainers']);
+        $this->assertSame('closed', $strip['2026-12-31']['state']);
+        $this->assertSame('off', $strip['2027-01-01']['state'], 'ลาทั้งวัน = ไม่เปิดรับ');
+        $this->assertSame('off', $strip['2027-01-02']['state'], 'ไม่ได้ตั้งเวลา = ไม่เปิดรับ');
+
+        $me = $this->makeMember($gym);
+        $this->actingAs($me->user)->get('/member/trainers?d=2027-01-02')->assertOk()
+            ->assertSee('ไม่เปิดรับ')->assertSee('เต็ม')->assertSee('ยิมปิด')->assertSee('หมดเวลา')
+            ->assertSee('ไม่เปิดรับงานวันที่เลือก')->assertDontSee('ไม่เปิดรับงานวันนี้');
+    }
 }

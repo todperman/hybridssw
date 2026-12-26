@@ -31,11 +31,12 @@
                 <button type="button" wire:click="selectDay('{{ $ymd }}')" wire:key="day-{{ $ymd }}" role="tab" aria-selected="{{ $on ? 'true' : 'false' }}"
                         class="flex w-[4.25rem] shrink-0 flex-col items-center gap-0.5 rounded-2xl border px-1 py-2 transition
                                {{ $on ? 'border-brand-dark bg-brand-dark text-white shadow-soft' : 'border-line bg-white/80 text-ink hover:border-brand-deep' }}
-                               {{ $s['closed'] ? 'opacity-50' : '' }}">
+                               {{ ! $on && in_array($s['state'], ['closed', 'off', 'past'], true) ? 'opacity-60' : '' }}">
                     <span class="text-[11px] {{ $on ? 'text-white/75' : 'text-muted' }}">{{ $d->isToday() ? 'วันนี้' : $d->locale('th')->isoFormat('dd') }}</span>
                     <span class="font-display text-[18px] font-extrabold leading-none">{{ $d->day }}</span>
-                    <span class="text-[10.5px] font-semibold {{ $s['closed'] ? ($on ? 'text-white/70' : 'text-muted') : ($s['trainers'] > 0 ? ($on ? 'text-emerald-200' : 'text-emerald-700') : ($on ? 'text-amber-200' : 'text-amber-700')) }}">
-                        {{ $s['closed'] ? 'ปิด' : ($s['trainers'] > 0 ? 'ว่าง '.$s['trainers'].' คน' : 'เต็ม') }}
+                    @php($tone = match ($s['state']) { 'open' => $on ? 'text-emerald-200' : 'text-emerald-700', 'full' => $on ? 'text-amber-200' : 'text-amber-700', default => $on ? 'text-white/70' : 'text-muted' })
+                    <span class="text-[10.5px] font-semibold {{ $tone }}">
+                        {{ match ($s['state']) { 'open' => 'ว่าง '.$s['trainers'].' คน', 'full' => 'เต็ม', 'off' => 'ไม่เปิดรับ', 'closed' => 'ยิมปิด', default => 'หมดเวลา' } }}
                     </span>
                 </button>
             @endforeach
@@ -57,7 +58,7 @@
         @if ($rows === [])
             <div class="card mt-4 px-6 py-12 text-center">
                 <span class="mx-auto grid h-14 w-14 place-items-center rounded-full bg-mist text-brand-deep">@svg('lucide-users', 'h-7 w-7', ['stroke-width' => '1.8'])</span>
-                <p class="mt-4 font-display text-lg font-bold text-ink">{{ $onlyFree ? 'วันนี้ไม่มี Trainer ว่าง' : 'วันนี้ไม่มี Trainer เปิดรับงาน' }}</p>
+                <p class="mt-4 font-display text-lg font-bold text-ink">{{ ($selected->isToday() ? 'วันนี้' : 'วันที่เลือก').($onlyFree ? 'ไม่มี Trainer ว่าง' : 'ไม่มี Trainer เปิดรับงาน') }}</p>
                 <p class="mt-1 text-sm text-muted">ลองเลือกวันอื่นจากแถบด้านบน</p>
             </div>
         @else
@@ -74,10 +75,12 @@
                                     @if ($row['free'] > 0)
                                         <span class="chip bg-emerald-100 text-emerald-800">ว่าง {{ $row['free'] }} ชม.</span>
                                     @elseif ($row['opens'])
-                                        <span class="chip bg-mist text-muted">เต็มวันนี้</span>
+                                        <span class="chip bg-amber-50 text-amber-800">เต็ม</span>
+                                    @else
+                                        <span class="chip bg-mist text-muted">ไม่เปิดรับ</span>
                                     @endif
                                 </div>
-                                <p class="mt-0.5 text-[12.5px] text-muted">{{ $row['opens'] ? 'รับงาน '.$row['opens'] : 'วันนี้ไม่เปิดรับงาน' }}</p>
+                                <p class="mt-0.5 text-[12.5px] text-muted">{{ $row['opens'] ? 'รับงาน '.$row['opens'] : ($selected->isToday() ? 'ไม่เปิดรับงานวันนี้' : 'ไม่เปิดรับงานวันที่เลือก') }}</p>
                                 @if ($t->specialties)
                                     <div class="mt-2 flex flex-wrap gap-1.5">
                                         @foreach (array_slice((array) $t->specialties, 0, 4) as $sp)
