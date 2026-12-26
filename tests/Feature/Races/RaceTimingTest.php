@@ -199,7 +199,7 @@ class RaceTimingTest extends TestCase
         $this->racer($race, 'เดี่ยว ชาย', '7', 'ฟ้าใส');
         $this->racer($race, 'เดี่ยว หญิง', '8', 'น้ำฝน');
 
-        $this->get(route('race.live', $race->slug))->assertOk()->assertSee('ผลสด')->assertSee('ยังไม่เริ่มแข่ง')->assertSee('ฟ้าใส')->assertSee('BIB 7');
+        $this->get(route('race.live', $race->slug))->assertOk()->assertSee('ผลสด')->assertSee('ยังไม่เริ่มแข่ง')->assertSee('ฟ้าใส')->assertSee('BIB 007');
 
         $this->pass($race, '7', 'START', '2027-02-20 07:30:00');
         $this->pass($race, '7', 'FINISH', '2027-02-20 08:21:09');
@@ -212,8 +212,8 @@ class RaceTimingTest extends TestCase
             ->assertSee('กำลังแข่ง')
             ->assertSee('เข้า SkiErg')
             ->set('search', 'น้ำฝน')
-            ->assertSee('BIB 8')
-            ->assertDontSee('BIB 7')
+            ->assertSee('BIB 008')
+            ->assertDontSee('BIB 007')
             ->set('search', 'ไม่มีชื่อนี้')
             ->assertSee('ไม่พบ');
 
@@ -260,5 +260,30 @@ class RaceTimingTest extends TestCase
 
         $this->assertNotNull($token->fresh()->revoked_at);
         $this->assertFalse($token->fresh()->isActive());
+    }
+
+    #[Test]
+    public function the_race_page_says_racing_and_links_to_the_live_page_once_times_come_in(): void
+    {
+        $race = $this->makeRace(['event_starts_at' => '2027-02-20 09:00', 'event_ends_at' => '2027-02-20 19:00']);
+        $page = fn () => $this->get($race->url())->assertOk();
+
+        // เวลาที่ซ้อมไว้ก่อนวันแข่งไม่เปิดปุ่มผลสดให้คนทั่วไป
+        $this->pass($race, '7', 'START', '2026-12-15 09:00:00');
+        $page()->assertDontSee('ดูการแข่งขันสด');
+
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 09:20'));
+        $page()->assertSee('กำลังแข่ง')->assertSee('ดูการแข่งขันสด')->assertSee(route('race.live', $race->slug))->assertDontSee('จบงานแล้ว');
+
+        // เลยเวลาจบที่ตั้งไว้แต่ยังไม่พ้นวัน แข่งช้ากว่ากำหนดก็ยังไม่ขึ้นว่าจบ
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 20:00'));
+        $this->assertSame('กำลังแข่ง', $race->fresh()->stateLabel());
+
+        $race->forceFill(['results_final_at' => now()])->save();
+        $page()->assertSee('จบงานแล้ว')->assertSee('ดูผลการแข่งขัน');
+
+        $race->forceFill(['results_final_at' => null])->save();
+        $this->travelTo(CarbonImmutable::parse('2027-02-21 08:00'));
+        $this->assertSame('จบงานแล้ว', $race->fresh()->stateLabel());
     }
 }

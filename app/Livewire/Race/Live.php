@@ -54,7 +54,9 @@ class Live extends Component
     public function render(): View
     {
         $race = Race::where('slug', $this->slug)->firstOrFail();
-        $board = new RaceLiveBoard($race);
+        // ก่อนวันแข่ง เวลาจากการซ้อมเห็นเฉพาะทีมงาน
+        $rehearsal = $race->isRehearsing() && (bool) Auth::user()?->isBackOfficeStaff();
+        $board = new RaceLiveBoard($race, rehearsal: $rehearsal);
         $categories = $race->categories()->reorder()->orderBy('sort_order')->orderBy('id')->where('is_active', true)->get();
 
         if ($this->screen) {
@@ -74,7 +76,7 @@ class Live extends Component
 
         $term = mb_strtolower(trim($this->search));
         $rows = $board->rowsFor($this->category)
-            ->when($term !== '', fn ($rows) => $rows->filter(fn (array $r) => str_contains(mb_strtolower($r['bib'].' '.$r['entry']->displayName()), $term)))
+            ->when($term !== '', fn ($rows) => $rows->filter(fn (array $r) => str_contains(mb_strtolower($r['bib'].' '.$r['entry']->bibLabel().' '.$r['entry']->displayName()), $term)))
             ->values();
 
         return view('livewire.race.live', [
@@ -82,6 +84,7 @@ class Live extends Component
             'board' => $board,
             'categories' => $categories,
             'rows' => $rows,
+            'rehearsal' => $rehearsal,
         ])->layout('layouts.race-monitor', ['title' => 'ผลสด · '.$race->title()]);
     }
 }

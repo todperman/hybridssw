@@ -1,18 +1,36 @@
 {{--
-    ส่วนระบบจับเวลาของแดชบอร์ด (วันแข่ง): Race server ยังส่งข้อมูลอยู่ไหม เวลาผ่านประตูเข้ามาถึงไหน และใครอยู่ตรงไหนของสนาม
+    ส่วนระบบจับเวลาของแดชบอร์ด (วันแข่ง)
+    เรียงตามคำถามที่ห้องควบคุมถามก่อน: ข้อมูลยังเข้าไหม → มีอะไรต้องแก้ → คนอยู่ตรงไหน → เครื่องอ่านตัวไหนดับ
     สถานะใช้ไอคอนกับข้อความเสมอ ไม่ใช้สีอย่างเดียว
 --}}
 @php
     $timing = $board->timing();
     $counts = $board->counts();
-    $onCourse = collect($board->onCourse())->filter(fn ($s) => $s['count'] > 0);
+    $cards = $board->cards();
+    $points = $board->readerPoints();
+    $stalled = $board->stalledPairs();
+    $deskUrl = fn ($e) => route('race.cards', ['slug' => $race->slug, 'entry' => $e->reference]);
+    $readers = $points->flatMap(fn ($p) => $p['readers']);
+    $onlineReaders = $readers->filter->isOnline()->count();
     $status = $timing['status'] ?? [];
+    $raceAdmin = \App\Filament\Resources\Races\RaceResource::getUrl('edit', ['record' => $race], panel: 'admin');
     $server = match (true) {
         ! $timing['token'] => ['tone' => 'is-warning', 'icon' => 'lucide-key-round', 'title' => 'ยังไม่มีโทเคน', 'text' => 'สร้างได้ในหลังบ้าน หน้างานแข่ง แท็บระบบจับเวลา'],
         $timing['online'] => ['tone' => 'is-info', 'icon' => 'lucide-radio-tower', 'title' => 'เชื่อมต่ออยู่', 'text' => 'ส่งสถานะล่าสุด '.$timing['beat_at']->diffForHumans()],
-        $timing['beat_at'] !== null => ['tone' => 'is-critical', 'icon' => 'lucide-unplug', 'title' => 'ขาดการติดต่อ', 'text' => 'ส่งสถานะล่าสุด '.$timing['beat_at']->diffForHumans().' ตรวจเน็ตสำรองของ Race server'],
+        $timing['beat_at'] !== null => ['tone' => 'is-critical', 'icon' => 'lucide-unplug', 'title' => 'ขาดการติดต่อ', 'text' => 'ส่งสถานะล่าสุด '.$timing['beat_at']->diffForHumans().' ตรวจอินเทอร์เน็ตของ router และ Race server'],
         default => ['tone' => 'is-warning', 'icon' => 'lucide-hourglass', 'title' => 'ยังไม่เคยเชื่อมต่อ', 'text' => 'Race server ยังไม่ส่งสถานะ (heartbeat) เข้ามา'],
     };
+    $list = fn ($items) => collect($items)->take(12)->implode(', ').(count($items) > 12 ? ' …' : '');
+    $issues = array_filter([
+        $stalled->isNotEmpty() ? ['icon' => 'lucide-user-round-search', 'title' => 'ทีมคู่เข้าเส้นชัยคนเดียว '.$stalled->count().' ทีม', 'text' => 'เวลาทีมหยุดเมื่อคนที่สองเข้า ถ้าเข้าแล้วแต่การ์ดอ่านไม่ติด เปิดทีมนั้นแล้วใส่เวลาเอง',
+            'links' => $stalled->take(12)->map(fn ($r) => ['BIB '.($r['entry']->bibLabel() ?? '–').' รอ '.(int) $r['partner']['at']->diffInMinutes($board->now).' นาที', $deskUrl($r['entry'])])->all()] : null,
+        $cards['same_number']->isNotEmpty() ? ['icon' => 'lucide-copy', 'title' => 'ทีมคู่ที่การ์ดสองใบเลขเดียวกัน '.$cards['same_number']->count().' ทีม', 'text' => 'ระบบแยกไม่ออกว่าใครเข้าเส้นชัย จะหยุดเวลาที่คนแรก เปลี่ยนเป็นคนละเลขก่อนออกตัว',
+            'links' => $cards['same_number']->take(12)->map(fn ($e) => ['BIB '.($e->bibLabel() ?? '–'), $deskUrl($e)])->all()] : null,
+        $timing['unknown_minors'] ? ['icon' => 'lucide-id-card', 'title' => 'การ์ดที่ไม่อยู่ในทะเบียน '.count($timing['unknown_minors']).' ใบ', 'text' => 'Minor '.$list($timing['unknown_minors']).' ถูกอ่านแล้วแต่ยังไม่รู้ว่าเป็นของใคร ลงทะเบียนแล้วเวลาที่ผ่านมาจะขึ้นให้เอง', 'url' => route('race.cards', $race->slug), 'link' => 'ลงทะเบียนการ์ด'] : null,
+        $timing['unmapped_readers'] ? ['icon' => 'lucide-map-pin-off', 'title' => 'เครื่องอ่านที่ยังไม่จับคู่จุด '.count($timing['unmapped_readers']).' ตัว', 'text' => 'Reader '.$list($timing['unmapped_readers']).' อ่านการ์ดได้แล้ว แต่ยังไม่ได้บอกว่าอยู่สถานีไหน เวลาจึงยังไม่นับ', 'url' => $raceAdmin, 'link' => 'เลือกจุดในแท็บเครื่องอ่านและสถานี'] : null,
+        $timing['unmatched'] ? ['icon' => 'lucide-circle-help', 'title' => 'BIB ไม่ตรงใบสมัคร '.count($timing['unmatched']).' เลข', 'text' => $list($timing['unmatched']).' ตรวจการ์ดที่แจก หรือออก BIB ให้ใบสมัครที่ยังไม่มี', 'url' => route('race.cards', $race->slug), 'link' => 'ดูการ์ดและ BIB'] : null,
+        $cards['held'] && $cards['missing_checked_in'] ? ['icon' => 'lucide-user-round-x', 'title' => 'เช็กอินแล้วแต่การ์ดยังไม่ครบ '.$cards['missing_checked_in'].' ใบสมัคร', 'text' => 'ถ้าออกตัวโดยไม่มีการ์ด จะไม่มีเวลา', 'url' => route('race.cards', $race->slug), 'link' => 'ลงทะเบียนการ์ด'] : null,
+    ]);
 @endphp
 
 <section class="monitor-panel lg:col-span-12" aria-labelledby="m-timing">
@@ -24,7 +42,11 @@
         </div>
     </div>
 
-    <div class="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+    @if ($race->isRehearsing())
+        <p class="mt-2 text-[14px] text-[var(--m-warning)]">กำลังซ้อม นับเวลาตั้งแต่ {{ $race->timing_from_at->format('d/m H:i') }} น. ผู้ชมทั่วไปยังไม่เห็น และเวลาซ้อมจะไม่ปนกับวันแข่ง</p>
+    @endif
+
+    <div class="mt-4 grid gap-x-6 gap-y-5 md:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1fr]">
         <div class="monitor-action {{ $server['tone'] }}">
             <span class="monitor-action-icon">@svg($server['icon'], 'h-[18px] w-[18px]', ['stroke-width' => '2'])</span>
             <div class="min-w-0">
@@ -40,15 +62,21 @@
         </div>
 
         <div>
-            <p class="text-[13px] text-[var(--m-muted)]">เวลาผ่านประตู</p>
+            <p class="text-[13px] text-[var(--m-muted)]">อ่านการ์ดแล้ว (ครั้ง)</p>
             <p class="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-white">{{ number_format($timing['passings']) }}</p>
             <p class="mt-1.5 text-[13px] text-[var(--m-muted)]">
                 @if ($timing['last_passing_at'])
-                    ล่าสุด {{ $timing['last_passing_at']->format('H:i:s') }} น.{{ $timing['lag_seconds'] !== null ? ' · ถึงเว็บช้า '.$timing['lag_seconds'].' วินาที' : '' }}
+                    ล่าสุด {{ $timing['last_passing_at']->format('H:i:s') }} น.{{ $timing['lag_seconds'] !== null ? ' ถึงเว็บช้า '.number_format($timing['lag_seconds']).' วินาที' : '' }}
                 @else
-                    ยังไม่มีใครผ่านประตู
+                    ยังไม่มีการ์ดผ่านเครื่องอ่าน
                 @endif
             </p>
+        </div>
+
+        <div>
+            <p class="text-[13px] text-[var(--m-muted)]">มีการ์ดแล้ว</p>
+            <p class="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-white">{{ number_format($cards['held']) }}<span class="text-[16px] font-medium text-[var(--m-muted)]"> / {{ number_format($cards['athletes']) }} คน</span></p>
+            <p class="mt-1.5 text-[13px] text-[var(--m-muted)]">{{ $timing['registry_at'] ? 'Race server ดึงทะเบียนล่าสุด '.$timing['registry_at']->format('H:i:s').' น.' : 'Race server ยังไม่เคยดึงทะเบียน' }}</p>
         </div>
 
         <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-[14px]">
@@ -57,33 +85,49 @@
             <div><dt class="text-[13px] text-[var(--m-muted)]">ยังไม่ออกตัว</dt><dd class="tabular-nums font-semibold text-white">{{ $counts['not_started'] }}</dd></div>
             <div><dt class="text-[13px] text-[var(--m-muted)]">DNF · DSQ · DNS</dt><dd class="tabular-nums font-semibold text-white">{{ $counts['out'] }}</dd></div>
         </dl>
-
-        @if ($timing['unmatched'])
-            <div class="monitor-action is-warning">
-                <span class="monitor-action-icon">@svg('lucide-circle-help', 'h-[18px] w-[18px]', ['stroke-width' => '2'])</span>
-                <div class="min-w-0">
-                    <p class="font-semibold text-white">BIB ไม่ตรงใบสมัคร {{ count($timing['unmatched']) }} เลข</p>
-                    <p class="mt-0.5 break-words text-[13px] tabular-nums text-[var(--m-muted)]">{{ collect($timing['unmatched'])->take(12)->implode(', ') }}{{ count($timing['unmatched']) > 12 ? ' …' : '' }}</p>
-                    <p class="mt-0.5 text-[12.5px] text-[var(--m-muted)]">ตรวจการ์ดที่แจก หรือออก BIB ให้ใบสมัครที่ยังไม่มี</p>
-                </div>
-            </div>
-        @else
-            <div class="flex items-start gap-2.5 text-[14px]">
-                @svg('lucide-circle-check', 'mt-0.5 h-[18px] w-[18px] shrink-0 text-[var(--m-info)]', ['stroke-width' => '2'])
-                <p><span class="font-semibold text-white">BIB ตรงกับใบสมัครทุกเลข</span><span class="block text-[13px] text-[var(--m-muted)]">นับจากเวลาผ่านประตูที่ส่งเข้ามา</span></p>
-            </div>
-        @endif
     </div>
 
-    @if ($onCourse->isNotEmpty())
-        <div class="mt-5 border-t border-[var(--m-line)] pt-4">
-            <p class="text-[13px] text-[var(--m-muted)]">อยู่ตรงไหนของสนาม (จากประตูล่าสุดที่ผ่าน)</p>
-            <ul class="mt-2.5 flex flex-wrap gap-2">
-                @foreach ($onCourse as $seg)
-                    <li class="inline-flex items-center gap-2 rounded-full border border-[var(--m-line)] px-3 py-1 text-[13.5px]">
-                        @svg($seg['kind'] === 'station' ? 'lucide-dumbbell' : 'lucide-footprints', 'h-3.5 w-3.5 text-[var(--m-muted)]')
-                        <span class="text-[var(--m-muted)]">{{ $seg['label'] }}</span>
-                        <span class="font-semibold tabular-nums text-white">{{ $seg['count'] }}</span>
+    @if ($issues)
+        <ul class="mt-5 grid gap-3 lg:grid-cols-2">
+            @foreach ($issues as $issue)
+                <li class="monitor-action is-warning !items-start">
+                    <span class="monitor-action-icon">@svg($issue['icon'], 'h-[18px] w-[18px]', ['stroke-width' => '2'])</span>
+                    <div class="min-w-0">
+                        <p class="font-semibold text-white">{{ $issue['title'] }}</p>
+                        <p class="mt-0.5 break-words text-[13px] tabular-nums text-[var(--m-muted)]">{{ $issue['text'] }}</p>
+                        <p class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-medium">
+                            @foreach ($issue['links'] ?? [[$issue['link'], $issue['url']]] as [$label, $url])
+                                <a href="{{ $url }}" class="text-[var(--m-info)] hover:underline">{{ $label }}</a>
+                            @endforeach
+                        </p>
+                    </div>
+                </li>
+            @endforeach
+        </ul>
+    @endif
+
+    @if ($counts['running'] || $counts['finished'])
+        <div class="mt-6 border-t border-[var(--m-line)] pt-5">
+            <h3 class="text-[15px] font-semibold text-white">อยู่ตรงไหนของสนาม</h3>
+            @include('livewire.race.partials.course-map', ['legs' => $board->legs()])
+        </div>
+    @endif
+
+    @if ($readers->isNotEmpty())
+        <div class="mt-6 border-t border-[var(--m-line)] pt-5">
+            <h3 class="text-[15px] font-semibold text-white">เครื่องอ่าน <span class="font-normal text-[var(--m-muted)]">ออนไลน์ {{ $onlineReaders }} จาก {{ $readers->count() }} ตัว</span></h3>
+            <ul class="mt-3 grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
+                @foreach ($points as $point)
+                    <li class="flex items-start justify-between gap-4 border-b border-[var(--m-line)] py-2.5 text-[14px]">
+                        <span @class(['min-w-0 pt-0.5', 'text-[var(--m-warning)]' => $point['code'] === null])>{{ $point['label'] }}</span>
+                        <span class="flex shrink-0 flex-wrap justify-end gap-1.5">
+                            @foreach ($point['readers'] as $r)
+                                @php($on = $r->isOnline())
+                                <span @class(['reader-pill', 'is-off' => ! $on]) title="{{ $r->last_hit_at ? 'อ่านการ์ดล่าสุด '.$r->last_hit_at->format('H:i:s').' น.' : 'ยังไม่เคยอ่านการ์ด' }}">
+                                    @svg($on ? 'lucide-wifi' : 'lucide-wifi-off', 'h-3.5 w-3.5', ['stroke-width' => '2.2']){{ $r->code }}<span class="sr-only">{{ $on ? 'ออนไลน์' : 'ขาดการติดต่อ' }}</span>
+                                </span>
+                            @endforeach
+                        </span>
                     </li>
                 @endforeach
             </ul>

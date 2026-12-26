@@ -185,7 +185,7 @@ class RaceMonitorTest extends TestCase
 
         $this->assertSame(RaceMonitor::PHASE_RACE_DAY, $m->phase());
         $this->assertSame(['checked', 'waiting'], array_column($m->grid(), 'state'));
-        $this->assertStringStartsWith('BIB 3 ·', $m->grid()[0]['title']);
+        $this->assertStringStartsWith('BIB 003 ·', $m->grid()[0]['title']);
         $this->assertSame(['confirmed' => 2, 'checked_in' => 1, 'bibs' => 2], $m->checkIn());
 
         $gym = $this->makeGym();

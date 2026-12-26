@@ -96,6 +96,40 @@ class RaceEntry extends Model
         return $this->hasMany(RacePayment::class);
     }
 
+    public function cards(): HasMany
+    {
+        return $this->hasMany(RaceCard::class);
+    }
+
+    /** การ์ดที่ผู้แข่งในใบนี้ถืออยู่ */
+    public function heldCards(): HasMany
+    {
+        return $this->cards()->whereNull('released_at');
+    }
+
+    /** BIB ที่แสดงและพิมพ์: เลข 3 หลัก เช่น 001 (BIB ที่ไม่ใช่ตัวเลขล้วนแสดงตามเดิม) */
+    public function bibLabel(): ?string
+    {
+        return self::formatBib($this->bib);
+    }
+
+    public static function formatBib(?string $bib): ?string
+    {
+        if (blank($bib)) {
+            return null;
+        }
+
+        return ctype_digit($bib) ? str_pad((string) (int) $bib, 3, '0', STR_PAD_LEFT) : $bib;
+    }
+
+    /** ค่าที่ใช้เทียบและเก็บ: "007" กับ "7" คือ BIB เดียวกัน */
+    public static function bibKey(?string $bib): string
+    {
+        $bib = trim((string) $bib);
+
+        return ctype_digit($bib) ? (string) (int) $bib : $bib;
+    }
+
     public function auditLogs(): MorphMany
     {
         return $this->morphMany(AuditLog::class, 'subject')->latest('id');

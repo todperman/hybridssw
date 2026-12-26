@@ -6,10 +6,13 @@ use App\Enums\RaceEntryStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Race;
 use App\Models\RaceAthlete;
+use App\Models\RaceCard;
 use App\Models\RaceCategory;
 use App\Models\RaceEntry;
+use App\Models\RaceReader;
 use App\Models\RaceResult;
 use App\Models\RaceTimingToken;
+use App\Services\Races\RaceTimingIngest;
 use App\Support\RaceCourse;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -22,8 +25,8 @@ use Illuminate\Validation\Rule;
 /**
  * API ของ Race server (ระบบจับเวลา) ดู docs/race-timing-api.md
  *
- * ทางเข้า: race (ข้อมูลงานและจุดจับเวลา) start-list (รายชื่อตาม BIB)
- * ทางออก: passings (เวลาผ่านประตูระหว่างแข่ง) results (ผลทางการ) heartbeat (สถานะเครื่อง)
+ * Race server ดึง: race (ข้อมูลงานและจุดจับเวลา) tags (ทะเบียนการ์ด) start-list (รายชื่อตาม BIB)
+ * Race server ส่ง: hits หรือ passings (การอ่านการ์ดระหว่างแข่ง) results (ผลทางการ) heartbeat (สถานะเครื่อง)
  * ทุกการส่งเข้าส่งซ้ำได้: passings กันซ้ำด้วย id ส่วน results เขียนทับผลเดิมของ BIB นั้น
  */
 class RaceTimingController extends Controller
@@ -54,7 +57,7 @@ class RaceTimingController extends Controller
             ->where('status', RaceEntryStatus::Confirmed->value)
             ->whereNotNull('bib')
             ->get()
-            ->keyBy(fn (RaceEntry $e) => (string) $e->bib);
+            ->keyBy(fn (RaceEntry $e) => RaceEntry::bibKey($e->bib));
     }
 
     /** GET race: ข้อมูลงาน จุดจับเวลา ประเภท กลุ่มอายุ และเวลาเซิร์ฟเวอร์ (ไว้เทียบนาฬิกา) */
@@ -72,6 +75,8 @@ class RaceTimingController extends Controller
                 'results_final' => $race->results_final_at !== null,
             ],
             'checkpoints' => RaceCourse::checkpoints($race),
+            // Reader ID → จุดที่ทีมงานจับคู่ไว้ในหลังบ้าน (null = ยังไม่จับคู่)
+            'readers' => $race->readers()->orderBy('code')->get()->map(fn (RaceReader $r) => ['id' => $r->code, 'checkpoint' => $r->checkpoint])->values(),
             'categories' => $race->categories()->reorder()->orderBy('sort_order')->orderBy('id')->get()->map(fn (RaceCategory $c) => [
                 'id' => $c->id,
                 'name' => $c->name,
@@ -86,7 +91,7 @@ class RaceTimingController extends Controller
     }
 
     /**
-     * GET start-list: ใบที่ชำระแล้วทั้งหมด หนึ่งรายการต่อหนึ่ง BIB (ทีมคู่ใช้ BIB เดียว การ์ดทั้งสองใบตั้ง Minor = BIB)
+     * GET start-list: ใบที่ชำระแล้วทั้งหมด หนึ่งรายการต่อหนึ่ง BIB (ทีมคู่ใช้ BIB เดียว)
      * ไม่มีเบอร์โทร อีเมล หรือข้อมูลสุขภาพ รองรับ ETag: ส่ง If-None-Match มา ถ้าไม่เปลี่ยนได้ 304
      */
     public function startList(Request $request): JsonResponse|Response
@@ -95,15 +100,20 @@ class RaceTimingController extends Controller
 
         $entries = $race->entries()
             ->where('status', RaceEntryStatus::Confirmed->value)
-            ->with(['category', 'athletes'])
+            ->with(['category', 'athletes', 'heldCards'])
             ->get()
             ->sortBy(fn (RaceEntry $e) => [$e->bib === null, (int) $e->bib, (string) $e->bib, $e->reference])
             ->values();
 
+        $usesCards = $race->cards()->exists();
+
         $data = $entries->map(fn (RaceEntry $e) => [
             'reference' => $e->reference,
             'bib' => $e->bib,
-            'card_minor' => ctype_digit((string) $e->bib) ? (int) $e->bib : null,
+            'bib_label' => $e->bibLabel(),
+            // การ์ดที่ลงทะเบียนไว้ งานที่ยังไม่ลงทะเบียนการ์ดเลยใช้ Minor = BIB
+            'card_minor' => $usesCards ? $e->heldCards->first()?->minor : (ctype_digit((string) $e->bib) ? (int) $e->bib : null),
+            'card_minors' => $e->heldCards->pluck('minor')->unique()->values(),
             'category_id' => $e->race_category_id,
             'category' => $e->category?->name,
             'team_size' => $e->category?->team_size,
@@ -124,99 +134,92 @@ class RaceTimingController extends Controller
             ]),
         ])->all();
 
-        $etag = '"'.md5(json_encode($data)).'"';
-
-        if (trim((string) $request->header('If-None-Match')) === $etag) {
-            return response('', 304, ['ETag' => $etag]);
-        }
-
-        return response()->json([
+        return $this->registry($request, $data, fn () => [
             'data' => $data,
             'meta' => [
                 'count' => count($data),
                 'missing_bib' => $entries->whereNull('bib')->count(),
                 'generated_at' => self::iso(now()),
             ],
-        ], 200, ['ETag' => $etag]);
+        ]);
     }
 
     /**
      * POST passings: เวลาผ่านประตู ครั้งละไม่เกิน 500 รายการ
+     * บอกตัวผู้แข่งด้วย minor (การ์ด) หรือ bib และบอกจุดด้วย reader (Reader ID) หรือ checkpoint อย่างใดอย่างหนึ่ง
      * รายการที่ผิดถูกปัดตกทีละรายการ (ที่เหลือเก็บตามปกติ) รายการที่ id ซ้ำนับเป็น duplicates ไม่ error
-     * BIB ที่ยังไม่ตรงกับใบไหนก็เก็บไว้ (ออก BIB ทีหลังได้) และแจ้งกลับใน unmatched_bibs
      */
-    public function passings(Request $request): JsonResponse
+    public function passings(Request $request, RaceTimingIngest $ingest): JsonResponse
     {
-        $race = $this->raceOf($request);
         $request->validate([
             'passings' => ['required', 'array', 'min:1', 'max:'.self::MAX_PASSINGS],
             'passings.*' => ['array'],
         ]);
 
-        $earliest = ($race->event_starts_at ?? now())->copy()->subDay();
-        $latest = ($race->event_starts_at ?? now())->copy()->addDays(2);
-        $rows = [];
-        $rejected = [];
-        $now = now()->format('Y-m-d H:i:s.v');
+        return response()->json($ingest->store($this->raceOf($request), $request->input('passings')) + ['server_time' => self::iso(now())]);
+    }
 
-        foreach ($request->input('passings') as $i => $p) {
-            $id = trim((string) ($p['id'] ?? ''));
-            $bib = trim((string) ($p['bib'] ?? ''));
-            $code = strtoupper(trim((string) ($p['checkpoint'] ?? '')));
-            $reason = match (true) {
-                ! preg_match('/^[A-Za-z0-9._:-]{1,64}$/', $id) => 'invalid_id',
-                ! preg_match('/^[A-Za-z0-9-]{1,20}$/', $bib) => 'invalid_bib',
-                ! preg_match(RaceCourse::CODE_PATTERN, $code) => 'invalid_checkpoint',
-                default => null,
-            };
-            $at = null;
-
-            if (! $reason) {
-                try {
-                    $at = CarbonImmutable::parse((string) ($p['at'] ?? ''))->setTimezone(config('app.timezone'));
-                } catch (\Throwable) {
-                    $reason = 'invalid_time';
-                }
-
-                if (! $reason && (blank($p['at'] ?? null) || $at->lt($earliest) || $at->gt($latest))) {
-                    $reason = blank($p['at'] ?? null) ? 'invalid_time' : 'time_out_of_range';
-                }
-            }
-
-            if ($reason) {
-                $rejected[] = ['index' => $i, 'id' => $id ?: null, 'reason' => $reason];
-
-                continue;
-            }
-
-            $rows[$id] = [
-                'race_id' => $race->id,
-                'event_id' => $id,
-                'bib' => $bib,
-                'checkpoint' => $code,
-                'passed_at' => $at->format('Y-m-d H:i:s.v'),
-                'reader' => isset($p['reader']) ? mb_substr((string) $p['reader'], 0, 40) : null,
-                'card' => isset($p['card']) ? mb_substr((string) $p['card'], 0, 40) : null,
-                'rssi' => isset($p['rssi']) && is_numeric($p['rssi']) ? max(-128, min(127, (int) $p['rssi'])) : null,
-                'created_at' => $now,
-            ];
-        }
-
-        $accepted = 0;
-
-        foreach (array_chunk(array_values($rows), 250) as $chunk) {
-            $accepted += DB::table('race_passings')->insertOrIgnore($chunk);
-        }
-
-        $known = $this->entriesByBib($race);
-
-        return response()->json([
-            'accepted' => $accepted,
-            'duplicates' => count($request->input('passings')) - count($rejected) - $accepted,
-            'rejected' => $rejected,
-            'unmatched_bibs' => collect($rows)->pluck('bib')->unique()->reject(fn ($bib) => $known->has($bib))->values(),
-            'server_time' => self::iso(now()),
+    /** POST hits: payload ของ MQTT hyb/reader/<Reader-ID>/hit ส่งต่อมาได้ตรง ๆ {"hits": [{"r":"A1","b":45,"t":…}]} */
+    public function hits(Request $request, RaceTimingIngest $ingest): JsonResponse
+    {
+        $request->validate([
+            'hits' => ['required', 'array', 'min:1', 'max:'.self::MAX_PASSINGS],
+            'hits.*' => ['array'],
         ]);
+
+        $passings = array_map(RaceTimingIngest::fromHit(...), array_values($request->input('hits')));
+
+        return response()->json($ingest->store($this->raceOf($request), $passings) + ['server_time' => self::iso(now())]);
+    }
+
+    /**
+     * GET tags: ทะเบียนการ์ด ชื่อช่องตรงกับกลุ่ม tags ของเอกสาร ESP32/Beacon (minor major ownerName bibNumber bibLabel)
+     * หนึ่งรายการต่อหนึ่ง Minor ทีมคู่ที่ใช้เลขเดียวกันรวมชื่อเป็นรายการเดียว รองรับ ETag
+     */
+    public function tags(Request $request): JsonResponse|Response
+    {
+        $race = $this->raceOf($request);
+
+        $tags = $race->cards()->held()->with(['entry.category', 'athlete'])->orderBy('minor')->orderBy('id')->get()
+            ->filter(fn (RaceCard $c) => (bool) $c->entry?->isConfirmed())
+            ->groupBy('minor')
+            ->map(function (Collection $cards) {
+                /** @var RaceCard $card */
+                $card = $cards->first();
+                $e = $card->entry;
+
+                return [
+                    'minor' => $card->minor,
+                    'major' => $card->major,
+                    'ownerName' => $cards->map(fn (RaceCard $c) => $c->athlete->fullName())->implode(' & '),
+                    'bibNumber' => ctype_digit((string) $e->bib) ? (int) $e->bib : null,
+                    'bibLabel' => $e->bibLabel(),
+                    'registeredAt' => self::iso($card->registered_at),
+                    'verified' => $cards->every(fn (RaceCard $c) => $c->verified_at !== null),
+                    'reference' => $e->reference,
+                    'teamName' => $e->team_name,
+                    'categoryId' => $e->race_category_id,
+                    'category' => $e->category?->name,
+                ];
+            })
+            ->values()->all();
+
+        return $this->registry($request, $tags, fn () => [
+            'tags' => $tags,
+            'count' => count($tags),
+            'refreshedAt' => self::iso(now()),
+        ]);
+    }
+
+    /** ตอบทะเบียนพร้อม ETag และจำไว้ว่า Race server ดึงไปล่าสุดเมื่อไร (แดชบอร์ดแสดงเวลาซิงก์) */
+    protected function registry(Request $request, array $content, \Closure $body): JsonResponse|Response
+    {
+        $etag = '"'.md5(json_encode($content)).'"';
+        $this->token($request)->forceFill(['registry_pulled_at' => now()])->saveQuietly();
+
+        return trim((string) $request->header('If-None-Match')) === $etag
+            ? response('', 304, ['ETag' => $etag])
+            : response()->json($body(), 200, ['ETag' => $etag]);
     }
 
     /**
@@ -246,7 +249,7 @@ class RaceTimingController extends Controller
 
         DB::transaction(function () use ($data, $race, $known, &$saved, &$unmatched) {
             foreach ($data['results'] as $r) {
-                $entry = $known->get((string) $r['bib']);
+                $entry = $known->get(RaceEntry::bibKey((string) $r['bib']));
 
                 if (! $entry) {
                     $unmatched[] = (string) $r['bib'];
@@ -298,10 +301,28 @@ class RaceTimingController extends Controller
             'clock_offset_ms' => ['nullable', 'integer'],
             'software' => ['nullable', 'string', 'max:60'],
             'note' => ['nullable', 'string', 'max:255'],
+            // สถานะรายเครื่องจาก hyb/reader/<Reader-ID>/hb
+            'readers' => ['nullable', 'array', 'max:200'],
+            'readers.*.id' => ['required', 'string', 'max:40'],
+            'readers.*.online' => ['nullable', 'boolean'],
+            'readers.*.last_seen_at' => ['nullable', 'date'],
         ]);
 
+        if ($readers = $data['readers'] ?? null) {
+            $data['readers_online'] ??= collect($readers)->filter(fn (array $r) => $r['online'] ?? true)->count();
+            $data['readers_total'] ??= count($readers);
+            RaceReader::markSeen($this->raceOf($request), collect($readers)->mapWithKeys(fn (array $r) => [trim($r['id']) => [
+                'seen' => match (true) {
+                    filled($r['last_seen_at'] ?? null) => CarbonImmutable::parse($r['last_seen_at'])->setTimezone(config('app.timezone'))->min(now()),
+                    $r['online'] ?? true => CarbonImmutable::now(),
+                    default => null,
+                },
+                'online' => isset($r['online']) ? (bool) $r['online'] : null,
+            ]])->all());
+        }
+
         $this->token($request)->forceFill([
-            'last_status' => $data,
+            'last_status' => array_diff_key($data, ['readers' => 1]),
             'last_status_at' => now(),
             'last_used_at' => now(),
             'last_ip' => $request->ip(),

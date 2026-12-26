@@ -32,7 +32,7 @@
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-[3vh] font-semibold leading-tight text-white">{{ $e->team_name ?: $e->athleteNames() }}</span>
                             <span class="block truncate text-[2vh] text-[var(--m-muted)]">
-                                @if ($r['bib'])BIB {{ $r['bib'] }} · @endif{{ $r['status'] === 'finished' ? 'เข้าเส้นชัย' : ($r['status'] === 'running' ? $board->checkpointLabel($r['last_code']) : (\App\Support\RaceLiveBoard::STATUS_LABELS[$r['status']] ?? '')) }}
+                                @if ($r['bib'])BIB {{ $e->bibLabel() }} · @endif{{ $board->progressLabel($r) }}
                             </span>
                         </span>
                         <span class="shrink-0 font-display text-[3.4vh] font-bold tabular-nums text-white">
@@ -55,20 +55,19 @@
                 @forelse ($latest as $item)
                     @php
                         $e = $item['entry'];
-                        $photo = $e?->athletes->sortBy('position')->map->photoUrl()->filter()->first();
-                        $name = $e ? ($e->team_name ?: $e->athleteNames()) : 'BIB '.$item['passing']->bib;
+                        $photo = $e->athletes->sortBy('position')->map->photoUrl()->filter()->first();
                     @endphp
-                    <li wire:key="p-{{ $item['passing']->id }}" class="flex items-center gap-[1.2vw]">
+                    <li wire:key="p-{{ $e->id }}-{{ $item['code'] }}" class="flex items-center gap-[1.2vw]">
                         @if ($photo)
                             <img src="{{ $photo }}" alt="" class="h-[7vh] w-[7vh] shrink-0 rounded-[1.4vh] object-cover">
                         @else
-                            <span class="grid h-[7vh] w-[7vh] shrink-0 place-items-center rounded-[1.4vh] bg-white/[0.07] font-display text-[2.6vh] font-bold text-[var(--m-muted)]">{{ $item['passing']->bib }}</span>
+                            <span class="grid h-[7vh] w-[7vh] shrink-0 place-items-center rounded-[1.4vh] bg-white/[0.07] font-display text-[2.6vh] font-bold text-[var(--m-muted)]">{{ $e->bibLabel() ?? '–' }}</span>
                         @endif
                         <span class="min-w-0 flex-1">
-                            <span class="block truncate text-[2.6vh] font-semibold text-white">{{ $name }}</span>
+                            <span class="block truncate text-[2.6vh] font-semibold text-white">{{ $e->team_name ?: $e->athleteNames() }}</span>
                             <span class="block truncate text-[2vh] text-[var(--m-muted)]">{{ $item['label'] }}</span>
                         </span>
-                        <span class="shrink-0 text-[2vh] tabular-nums text-[var(--m-muted)]">{{ $item['passing']->passed_at->format('H:i:s') }}</span>
+                        <span class="shrink-0 text-[2vh] tabular-nums text-[var(--m-muted)]">{{ $item['at']->format('H:i:s') }}</span>
                     </li>
                 @empty
                     <li class="text-[2.4vh] text-[var(--m-muted)]">รอผู้แข่งผ่านประตูแรก</li>

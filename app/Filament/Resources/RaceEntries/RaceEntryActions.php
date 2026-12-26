@@ -76,13 +76,14 @@ class RaceEntryActions
             ->visible(fn (RaceEntry $record) => $record->isConfirmed())
             ->schema([
                 TextInput::make('bib')->label('หมายเลข BIB')->maxLength(10)
-                    ->default(fn (RaceEntry $record) => $record->bib)
+                    ->default(fn (RaceEntry $record) => $record->bibLabel())
+                    ->helperText('พิมพ์ 7 หรือ 007 ได้เหมือนกัน ทุกหน้าแสดงเป็นเลข 3 หลัก')
                     ->rule(fn (RaceEntry $record) => fn ($attr, $value, $fail) => filled($value)
-                        && RaceEntry::where('race_id', $record->race_id)->where('bib', $value)->whereKeyNot($record->id)->exists()
+                        && RaceEntry::where('race_id', $record->race_id)->where('bib', RaceEntry::bibKey($value))->whereKeyNot($record->id)->exists()
                             ? $fail('BIB นี้ใช้กับใบสมัครอื่นของงานนี้แล้ว') : null),
             ])
             ->action(function (RaceEntry $record, array $data) {
-                $record->update(['bib' => filled($data['bib']) ? trim($data['bib']) : null]);
+                $record->update(['bib' => filled($data['bib']) ? RaceEntry::bibKey($data['bib']) : null]);
                 Notification::make()->title('บันทึก BIB แล้ว')->success()->send();
             });
     }

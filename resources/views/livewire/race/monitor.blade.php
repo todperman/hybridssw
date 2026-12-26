@@ -54,6 +54,9 @@
                     <span class="hidden sm:inline">อัปเดต</span>
                     <span class="tabular-nums">{{ $m->now->format('H:i:s') }}</span>
                 </span>
+                <a href="{{ route('race.cards', $race->slug) }}" class="monitor-link">
+                    @svg('lucide-id-card', 'h-4 w-4')<span class="hidden md:inline">ลงทะเบียนการ์ด</span>
+                </a>
                 <a href="{{ $race->url() }}" target="_blank" rel="noopener" class="monitor-link">
                     @svg('lucide-square-arrow-out-up-right', 'h-4 w-4')<span class="hidden md:inline">หน้างานแข่ง</span>
                 </a>

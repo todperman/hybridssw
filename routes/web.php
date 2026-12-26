@@ -20,6 +20,7 @@ use App\Livewire\MemberRegistration;
 use App\Livewire\Race\ApplicationForm;
 use App\Livewire\Race\ApplicationPage;
 use App\Livewire\Race\AthleteJoin;
+use App\Livewire\Race\Cards as RaceCards;
 use App\Livewire\Race\EntryPage;
 use App\Livewire\Race\Live as RaceLive;
 use App\Livewire\Race\Monitor as RaceMonitor;
@@ -76,6 +77,8 @@ Route::prefix('race')->name('race.')->group(function () {
         Route::get('photo-preview', RacePhotoPreviewController::class)->name('photo-preview');
         // แดชบอร์ดของทีมจัดงาน (เปิดได้เฉพาะบัญชีหลังบ้าน ตรวจใน component)
         Route::get('{slug}/monitor', RaceMonitor::class)->name('monitor');
+        // โต๊ะลงทะเบียนการ์ดจับเวลา (บัญชีหลังบ้านเท่านั้น ตรวจใน component)
+        Route::get('{slug}/cards', RaceCards::class)->name('cards');
     });
 
     Route::get('{slug}', [RacePageController::class, 'show'])->name('show');

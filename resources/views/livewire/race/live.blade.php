@@ -47,8 +47,15 @@
             </div>
         @endif
 
+        @if ($rehearsal)
+            <div class="monitor-panel mt-6 flex items-start gap-3 !py-4">
+                @svg('lucide-eye-off', 'mt-0.5 h-5 w-5 shrink-0 text-[var(--m-warning)]', ['stroke-width' => '2'])
+                <p class="text-[15px]">กำลังซ้อม <span class="block text-[14px] text-[var(--m-muted)]">เวลาในหน้านี้มาจากการทดสอบตั้งแต่ {{ $race->timing_from_at->format('d/m H:i') }} น. เห็นเฉพาะบัญชีทีมงาน ผู้ชมทั่วไปยังไม่เห็น</span></p>
+            </div>
+        @endif
+
         <div class="mt-8 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0" role="tablist" aria-label="ประเภท">
+            <div class="scroll-quiet -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0" role="tablist" aria-label="ประเภท">
                 <button type="button" wire:click="chooseCategory(null)" role="tab" aria-selected="{{ $category === null ? 'true' : 'false' }}" @class(['live-tab', 'is-active' => $category === null])>ทุกประเภท</button>
                 @foreach ($categories as $c)
                     <button type="button" wire:click="chooseCategory({{ $c->id }})" wire:key="tab-{{ $c->id }}" role="tab" aria-selected="{{ $category === $c->id ? 'true' : 'false' }}" @class(['live-tab', 'is-active' => $category === $c->id])>{{ $c->name }}</button>
@@ -60,6 +67,13 @@
                 <input type="search" wire:model.live.debounce.400ms="search" placeholder="ค้นหาชื่อหรือ BIB" class="live-search">
             </label>
         </div>
+
+        @if ($counts['running'] && $search === '')
+            <section class="monitor-panel mt-5" aria-labelledby="live-course">
+                <h2 id="live-course" class="text-[15px] font-semibold text-white">อยู่ตรงไหนของสนาม</h2>
+                @include('livewire.race.partials.course-map', ['legs' => $board->legs($category)])
+            </section>
+        @endif
 
         <ol class="mt-5 space-y-2">
             @php
@@ -86,7 +100,7 @@
                         <span class="min-w-0 flex-1 text-start">
                             <span class="flex items-baseline gap-2">
                                 <span class="truncate font-semibold text-white">{{ $e->team_name ?: $e->athleteNames() }}</span>
-                                @if ($r['bib'])<span class="shrink-0 text-[12.5px] tabular-nums text-[var(--m-muted)]">BIB {{ $r['bib'] }}</span>@endif
+                                @if ($r['bib'])<span class="shrink-0 text-[12.5px] tabular-nums text-[var(--m-muted)]">BIB {{ $e->bibLabel() }}</span>@endif
                             </span>
                             <span class="mt-0.5 block truncate text-[13px] text-[var(--m-muted)]">
                                 @if ($e->team_name){{ $e->athleteNames() }} · @endif{{ $e->category?->name }}@if ($e->age_group) · {{ $e->age_group }}@endif
@@ -94,7 +108,7 @@
                             @if (in_array($r['status'], ['running', 'finished'], true))
                                 <span class="mt-2 flex items-center gap-2.5">
                                     <span class="monitor-meter max-w-[220px] !h-[5px]"><span class="{{ $r['status'] === 'finished' ? 'is-confirmed' : 'is-neutral' }}" style="width: {{ $pct }}%"></span></span>
-                                    <span class="shrink-0 text-[12.5px] text-[var(--m-muted)]">{{ $r['status'] === 'finished' ? 'เข้าเส้นชัย' : $board->checkpointLabel($r['last_code']) }}</span>
+                                    <span class="shrink-0 text-[12.5px] text-[var(--m-muted)]">{{ $board->progressLabel($r) }}</span>
                                 </span>
                             @endif
                         </span>

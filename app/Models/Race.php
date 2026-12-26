@@ -62,6 +62,7 @@ class Race extends Model
             'show_map' => 'boolean',
             'registration_paused' => 'boolean',
             'results_final_at' => 'datetime',
+            'timing_from_at' => 'datetime',
             'run_distance_m' => 'integer',
             'gives_shirt' => 'boolean',
             'rules_version' => 'integer',
@@ -231,6 +232,46 @@ class Race extends Model
         return $this->hasMany(RaceResult::class);
     }
 
+    public function cards(): HasMany
+    {
+        return $this->hasMany(RaceCard::class);
+    }
+
+    public function cardSightings(): HasMany
+    {
+        return $this->hasMany(RaceCardSighting::class);
+    }
+
+    public function readers(): HasMany
+    {
+        return $this->hasMany(RaceReader::class);
+    }
+
+    /**
+     * นับเวลาผ่านประตูตั้งแต่เมื่อไร ปกติคือต้นวันแข่ง เวลาที่ซ้อมหรือทดสอบก่อนหน้าไม่ปนกับผลจริง
+     * $rehearsal: ก่อนวันแข่ง ทีมงานเห็นผลซ้อมตั้งแต่ timing_from_at ได้ (หน้าสาธารณะไม่เห็น)
+     */
+    public function timingFrom(bool $rehearsal = false): ?CarbonInterface
+    {
+        $raceDay = $this->event_starts_at?->copy()->startOfDay();
+
+        if (! $raceDay) {
+            return $this->timing_from_at;
+        }
+
+        if ($raceDay->isFuture()) {
+            return $rehearsal && $this->timing_from_at ? $this->timing_from_at : $raceDay;
+        }
+
+        return $this->timing_from_at?->gt($raceDay) ? $this->timing_from_at : $raceDay;
+    }
+
+    /** ก่อนวันแข่งและทีมงานเปิดซ้อมไว้ */
+    public function isRehearsing(): bool
+    {
+        return $this->timing_from_at !== null && (bool) $this->event_starts_at?->copy()->startOfDay()->isFuture();
+    }
+
     public function applications(): HasMany
     {
         return $this->hasMany(RaceApplication::class);
@@ -286,8 +327,27 @@ class Race extends Model
             self::STATE_SOON => 'เร็ว ๆ นี้',
             self::STATE_OPEN => 'เปิดรับสมัคร',
             self::STATE_CLOSED => 'ปิดรับสมัคร',
-            self::STATE_FINISHED => 'จบงานแล้ว',
+            self::STATE_FINISHED => $this->isUnderway() ? 'กำลังแข่ง' : 'จบงานแล้ว',
         };
+    }
+
+    /** ปล่อยตัวแล้ว ยังไม่พ้นวันแข่ง และยังไม่ประกาศผลอย่างเป็นทางการ */
+    public function isUnderway(): bool
+    {
+        if ($this->status !== RaceStatus::Published || ! $this->event_starts_at || $this->results_final_at) {
+            return false;
+        }
+
+        $end = $this->event_starts_at->copy()->endOfDay();
+
+        return now()->between($this->event_starts_at, $this->event_ends_at?->gt($end) ? $this->event_ends_at : $end);
+    }
+
+    /** หน้าผลสดมีอะไรให้ดูหรือยัง: เริ่มแข่งแล้วและมีเวลาหรือผลเข้ามาแล้ว */
+    public function hasLiveResults(): bool
+    {
+        return $this->event_starts_at?->isPast()
+            && ($this->results_final_at !== null || $this->passings()->exists());
     }
 
     /**

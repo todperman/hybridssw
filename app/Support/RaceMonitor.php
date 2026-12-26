@@ -150,7 +150,7 @@ final class RaceMonitor
         return [
             'state' => $state,
             'shape' => $c?->requiresGuardian() ? 'youth' : ($c?->isTeam() ? 'team' : 'solo'),
-            'title' => ($e->bib ? 'BIB '.$e->bib.' · ' : '').$e->displayName().' · '.$c?->name,
+            'title' => ($e->bib ? 'BIB '.$e->bibLabel().' · ' : '').$e->displayName().' · '.$c?->name,
         ];
     }
 

@@ -53,7 +53,7 @@ class RaceEditions
         $from = Race::withTrashed()->with('categories')->findOrFail($from->getKey());
 
         return DB::transaction(function () use ($from, $edition, $slug, $eventStartsAt, $move, $actor) {
-            $race = $from->replicate(['slug', 'edition', 'status', 'rules_version', 'created_at', 'updated_at', 'deleted_at']);
+            $race = $from->replicate(['slug', 'edition', 'status', 'rules_version', 'results_final_at', 'timing_from_at', 'created_at', 'updated_at', 'deleted_at']);
             $race->fill([
                 'slug' => $slug,
                 'edition' => $edition,

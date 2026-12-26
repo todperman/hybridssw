@@ -3,6 +3,7 @@
     :og-image="\App\Models\Race::imageUrl($race->share_image ?: $race->hero_image) ?? asset('images/race/scenes/og.jpg')"
     :noindex="$race->status === \App\Enums\RaceStatus::Draft">
     @php($state = $race->registrationState())
+    @php($hasLive = $race->hasLiveResults())
     @php($slides = $race->heroSlides())
     @php($poster = \App\Models\Race::imageUrl($race->poster_image))
     @php($icons = \App\Support\RaceDefaults::ICONS)
@@ -77,8 +78,11 @@
                 </dl>
 
                 <div class="mt-9 flex flex-wrap items-center gap-3">
+                    @if ($hasLive)
+                        <a href="{{ route('race.live', $race->slug) }}" class="race-cta">@svg('lucide-radio', 'h-5 w-5') {{ $race->isUnderway() ? 'ดูการแข่งขันสด' : 'ดูผลการแข่งขัน' }}</a>
+                    @endif
                     @if ($myEntry)
-                        <a href="{{ $myEntry->url() }}" class="race-cta">@svg('lucide-ticket', 'h-5 w-5') ดูใบสมัครของฉัน</a>
+                        <a href="{{ $myEntry->url() }}" class="{{ $hasLive ? 'race-ghost' : 'race-cta' }}">@svg('lucide-ticket', 'h-5 w-5') ดูใบสมัครของฉัน</a>
                         @if ($state === 'open')
                             <a href="{{ route('race.register', $race->slug) }}" class="race-ghost">@svg('lucide-user-plus', 'h-5 w-5') สมัครเพิ่ม</a>
                         @endif

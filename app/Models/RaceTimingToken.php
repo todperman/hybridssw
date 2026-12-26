@@ -24,6 +24,7 @@ class RaceTimingToken extends Model
             'last_used_at' => 'datetime',
             'last_status' => 'array',
             'last_status_at' => 'datetime',
+            'registry_pulled_at' => 'datetime',
             'revoked_at' => 'datetime',
         ];
     }

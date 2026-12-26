@@ -1949,3 +1949,230 @@
     font-weight: 700;
     color: #fff;
 }
+
+/* ---------- โต๊ะลงทะเบียนการ์ด ใช้กลางแจ้งบนแท็บเล็ตหรือมือถือ จึงใช้พื้นสว่าง ปุ่มทึบ และพื้นที่แตะใหญ่ ---------- */
+
+.desk-page { background: #f3f6f8; color: #1c2f3a; }
+
+.desk-tab {
+    display: inline-flex;
+    min-height: 40px;
+    align-items: center;
+    border-radius: 9999px;
+    padding: 0 1rem;
+    font-size: 14.5px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, .72);
+    transition: background-color .15s, color .15s;
+}
+
+.desk-tab:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.desk-tab.is-active { background: #fff; color: #041c28; font-weight: 600; }
+.desk-tab:focus-visible { outline: 2px solid #ffd758; outline-offset: 2px; }
+
+.desk-input {
+    width: 100%;
+    min-height: 56px;
+    border: 1.5px solid #b9c4c9;
+    border-radius: 16px;
+    background: #fff;
+    padding: 0 1.1rem;
+    font-size: 17px;
+    color: #1c2f3a;
+}
+
+.desk-input::placeholder { color: #5b676c; }
+.desk-input:focus { border-color: #007595; box-shadow: 0 0 0 4px rgba(0, 117, 149, .15); outline: none; }
+
+.desk-input.is-number {
+    font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Thai', ui-sans-serif, system-ui, sans-serif;
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.desk-input.is-number::placeholder { font-family: 'IBM Plex Sans Thai', ui-sans-serif, sans-serif; font-size: 17px; font-weight: 400; }
+
+.desk-btn {
+    display: inline-flex;
+    min-height: 48px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    border-radius: 16px;
+    background: #00516f;
+    padding: 0 1.4rem;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: #fff;
+    transition: background-color .15s;
+}
+
+.desk-btn:hover { background: #00334a; }
+.desk-btn:disabled { opacity: .55; }
+.desk-btn:focus-visible, .desk-filter:focus-visible, .desk-card:focus-visible { outline: 3px solid rgba(0, 117, 149, .45); outline-offset: 2px; }
+.desk-btn.is-primary { min-height: 56px; background: #ffd758; font-size: 17px; font-weight: 700; color: #1c2f3a; }
+.desk-btn.is-primary:hover { background: #fcc934; }
+.desk-btn.is-quiet { background: transparent; box-shadow: inset 0 0 0 1.5px #b9c4c9; color: #1c2f3a; }
+.desk-btn.is-quiet:hover { background: #e8eef1; }
+
+.desk-filter {
+    min-height: 40px;
+    border-radius: 12px;
+    padding: 0 .85rem;
+    font-size: 14px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: #5b676c;
+}
+
+.desk-filter:hover { background: #e8eef1; }
+.desk-filter.is-active { background: #dbe7ec; color: #00334a; font-weight: 600; }
+
+.desk-list {
+    max-height: 62vh;
+    overflow-y: auto;
+    border: 1px solid #d6dcde;
+    border-radius: 18px;
+    background: #fff;
+}
+
+.desk-list > li + li { border-top: 1px solid #e8eef1; }
+
+.desk-row {
+    display: flex;
+    width: 100%;
+    min-height: 60px;
+    align-items: center;
+    gap: .75rem;
+    padding: .6rem 1rem;
+    text-align: start;
+    font-size: 15px;
+}
+
+.desk-row:hover { background: #f3f6f8; }
+.desk-row.is-active { background: #dbe7ec; }
+.desk-row:focus-visible { outline: 3px solid rgba(0, 117, 149, .45); outline-offset: -3px; }
+
+.desk-notice {
+    display: flex;
+    gap: .65rem;
+    border-radius: 14px;
+    padding: .85rem 1rem;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.desk-notice.is-ok { background: #d9eff4; color: #00435c; }
+.desk-notice.is-warning { background: #fdf0c8; color: #5e4400; }
+.desk-notice.is-critical { background: #fbdfd6; color: #7d2410; }
+
+/* ป้าย BIB: แถบหัวสีเข้ม รูเจาะเข็มกลัดสองมุม เลขตัวใหญ่สุดของหน้า */
+.desk-bib {
+    position: relative;
+    overflow: hidden;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(28, 47, 58, .08), 0 18px 40px -24px rgba(28, 47, 58, .45);
+}
+
+.desk-bib-band {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    background: #00334a;
+    padding: .6rem 3rem;
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.desk-bib::before, .desk-bib::after {
+    content: '';
+    position: absolute;
+    top: 13px;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: #f3f6f8;
+}
+
+.desk-bib::before { left: 16px; }
+.desk-bib::after { right: 16px; }
+
+.desk-bib-number {
+    font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Thai', ui-sans-serif, system-ui, sans-serif;
+    font-size: clamp(76px, 15vw, 124px);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.045em;
+    line-height: .95;
+    color: #041c28;
+}
+
+.desk-card {
+    display: inline-flex;
+    min-height: 56px;
+    flex-direction: column;
+    justify-content: center;
+    gap: .2rem;
+    border-radius: 14px;
+    background: #00516f;
+    padding: .5rem 1.1rem;
+    text-align: start;
+    color: #fff;
+}
+
+.desk-card:hover:not(:disabled) { background: #00334a; }
+.desk-card:disabled { background: #e4e7e8; color: #5b676c; }
+
+/* ---------- แผนที่สนาม (ผลสดและแดชบอร์ด) ---------- */
+
+.course-map { margin-top: .9rem; display: grid; gap: 0; }
+
+.course-leg {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .3rem;
+    border-top: 1px solid var(--m-line);
+    padding: .7rem 0;
+}
+
+.course-leg:first-child { border-top: 0; }
+.course-leg-title { font-size: 14px; font-weight: 600; line-height: 1.35; color: #fff; }
+
+.course-lane { display: flex; min-height: 24px; align-items: center; gap: .55rem; }
+.course-dots { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; gap: 3px; }
+.course-dots i { width: 8px; height: 8px; border-radius: 9999px; background: #eef3f5; }
+.course-lane.is-station .course-dots i { border-radius: 2px; }
+.course-count { flex-shrink: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; }
+.course-lane.is-empty .course-count { font-weight: 400; color: var(--m-muted); }
+
+@media (min-width: 1024px) {
+    .course-map { grid-template-columns: repeat(var(--legs), minmax(0, 1fr)); }
+    .course-leg { align-content: start; border-top: 0; border-left: 1px solid var(--m-line); padding: 0 .7rem; }
+    .course-leg:first-child { border-left: 0; padding-left: 0; }
+    .course-leg:last-child { padding-right: 0; }
+    .course-leg-title { min-height: 2.7em; font-size: 13.5px; }
+    .course-lane { align-items: flex-start; }
+    .course-lane svg { margin-top: 1px; }
+    .course-dots { padding-top: 4px; }
+    .course-dots i { width: 7px; height: 7px; }
+}
+
+.reader-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    border-radius: 8px;
+    background: rgba(111, 195, 216, .14);
+    padding: .15rem .5rem;
+    font-size: 13px;
+    font-weight: 600;
+    color: #bfe6f0;
+}
+
+.reader-pill.is-off { background: rgba(240, 138, 108, .16); color: #ffc4b2; }

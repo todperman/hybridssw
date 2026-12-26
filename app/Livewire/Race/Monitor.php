@@ -44,7 +44,7 @@ class Monitor extends Component
         return view('livewire.race.monitor', [
             'race' => $race,
             'm' => $m,
-            'board' => $timing ? new RaceLiveBoard($race) : null,
+            'board' => $timing ? new RaceLiveBoard($race, rehearsal: true) : null,
         ])->layout('layouts.race-monitor', [
             'title' => 'แดชบอร์ด · '.$race->title(),
         ]);

@@ -1,0 +1,5 @@
+bridge.ini
+queue.sqlite*
+tags.json
+tags.tmp
+__pycache__/

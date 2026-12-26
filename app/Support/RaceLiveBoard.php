@@ -6,16 +6,15 @@ use App\Enums\RaceEntryStatus;
 use App\Models\Race;
 use App\Models\RaceEntry;
 use App\Models\RacePassing;
+use App\Models\RaceReader;
 use App\Models\RaceResult;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 /**
- * ผลสดและผลทางการของงาน คำนวณจากเวลาผ่านประตู (race_passings) ของใบที่ชำระแล้ว
+ * ผลสดและผลทางการของงาน คำนวณจากการอ่านการ์ดของใบที่ชำระแล้ว (กติกาว่าใครผ่านจุดไหนเมื่อไรอยู่ใน RaceTimeline)
  *
- * - ออกตัว = START ครั้งสุดท้ายก่อนผ่านประตูอื่น (ยืนรอในคอกปล่อยตัวได้ เครื่องอ่านจะเห็นหลายครั้ง)
- * - ประตูอื่นใช้ครั้งแรกหลังออกตัว (เลน A กับ B ส่งซ้ำกันก็ใช้ครั้งแรก)
  * - ผลทางการ (race_results) ทับผลสดของใบนั้นทั้งสถานะ เวลารวม และอันดับ
  * - อันดับนับในประเภทเดียวกัน: เข้าเส้นชัยแล้วเรียงตามเวลา ที่ยังวิ่งอยู่เรียงตามความคืบหน้า
  */
@@ -43,12 +42,14 @@ final class RaceLiveBoard
     /** @var Collection<int, RaceResult> */
     protected Collection $results;
 
-    /** @var Collection<string, Collection<int, RacePassing>> */
-    protected Collection $passings;
+    protected RaceTimeline $timeline;
 
     protected ?Collection $rows = null;
 
-    public function __construct(public readonly Race $race, ?CarbonInterface $now = null)
+    protected ?array $segments = null;
+
+    /** @param  bool  $rehearsal  ก่อนวันแข่ง แสดงข้อมูลซ้อมด้วย (เฉพาะหน้าของทีมงาน) */
+    public function __construct(public readonly Race $race, ?CarbonInterface $now = null, bool $rehearsal = false)
     {
         $this->now = CarbonImmutable::instance($now ?? now());
         $this->checkpoints = RaceCourse::checkpoints($race);
@@ -58,16 +59,12 @@ final class RaceLiveBoard
             ->with(['category', 'athletes'])
             ->get();
         $this->results = $race->results()->get()->keyBy('race_entry_id');
-        $this->passings = $race->passings()
-            ->orderBy('passed_at')
-            ->orderBy('id')
-            ->get(['id', 'bib', 'checkpoint', 'passed_at', 'reader'])
-            ->groupBy('bib');
+        $this->timeline = RaceTimeline::build($race, $this->entries, $rehearsal);
     }
 
     public function hasData(): bool
     {
-        return $this->passings->isNotEmpty() || $this->results->isNotEmpty();
+        return $this->timeline->entries !== [] || $this->results->isNotEmpty();
     }
 
     public function isOfficial(): bool
@@ -100,23 +97,10 @@ final class RaceLiveBoard
     /** @return array<string, mixed> */
     protected function row(RaceEntry $e): array
     {
-        $passings = filled($e->bib) ? ($this->passings->get((string) $e->bib) ?? collect()) : collect();
-        $firstOther = $passings->first(fn (RacePassing $p) => $p->checkpoint !== RaceCourse::START);
-        $start = $passings
-            ->filter(fn (RacePassing $p) => $p->checkpoint === RaceCourse::START && (! $firstOther || $p->passed_at->lte($firstOther->passed_at)))
-            ->last()?->passed_at;
-
-        $times = $start ? [RaceCourse::START => $start] : [];
-
-        foreach ($passings as $p) {
-            if ($p->checkpoint === RaceCourse::START || isset($times[$p->checkpoint]) || ($start && $p->passed_at->lt($start))) {
-                continue;
-            }
-
-            $times[$p->checkpoint] = $p->passed_at;
-        }
-
-        $splits = $start ? array_map(fn ($t) => (int) round($start->diffInMilliseconds($t)), $times) : [];
+        ['start' => $startMs, 'times' => $ms, 'partner' => $partner] = $this->timeline->entries[$e->id] ?? ['start' => null, 'times' => [], 'partner' => null];
+        $times = array_map(self::at(...), $ms);
+        $start = $startMs !== null ? self::at($startMs) : null;
+        $splits = $startMs !== null ? array_map(fn (int $t) => $t - $startMs, $ms) : [];
         $course = array_filter($times, fn ($code) => isset($this->order[$code]), ARRAY_FILTER_USE_KEY);
         $last = $course ? array_key_last(collect($course)->sortBy(fn ($t, $code) => $this->order[$code])->all()) : null;
         $finished = isset($times[RaceCourse::FINISH]) && $start;
@@ -134,6 +118,8 @@ final class RaceLiveBoard
             'total_ms' => $finished ? $splits[RaceCourse::FINISH] : null,
             'elapsed_ms' => ! $finished && $start ? (int) round($start->diffInMilliseconds($this->now)) : null,
             'penalty_ms' => 0,
+            // ทีมคู่: คนแรกเข้าเส้นชัยแล้ว เครื่องอ่านยังไม่เห็นคนที่สอง (manual = เจ้าหน้าที่ใส่เวลาให้แล้ว)
+            'partner' => $partner ? ['at' => self::at($partner['at']), 'manual' => $partner['manual'] ? self::at($partner['manual']) : null] + $partner : null,
             'rank_age_group' => null,
             'given_rank' => null,
         ];
@@ -146,6 +132,7 @@ final class RaceLiveBoard
                 'official' => true,
                 'total_ms' => $official->status === 'finished' ? $official->total_ms : null,
                 'elapsed_ms' => null,
+                'partner' => null,
                 'penalty_ms' => $official->penalty_ms,
                 'splits' => $official->splits ?: $splits,
                 'rank_age_group' => $official->rank_age_group,
@@ -155,6 +142,11 @@ final class RaceLiveBoard
         }
 
         return $row;
+    }
+
+    private static function at(int $ms): CarbonImmutable
+    {
+        return CarbonImmutable::createFromTimestampMs($ms, config('app.timezone'));
     }
 
     /** เรียงในประเภทเดียวกันแล้วใส่อันดับ (เข้าเส้นชัยและกำลังแข่งเท่านั้นที่มีอันดับ) */
@@ -179,6 +171,19 @@ final class RaceLiveBoard
     }
 
     /**
+     * ช่วงของสนามตามจุดที่มีเครื่องอ่านจริง สถานีที่ไม่มีเครื่องอ่านรวมอยู่ในช่วงเดียวกัน
+     * (ยังไม่จับคู่เครื่องอ่าน = แสดงครบทุกช่วง)
+     *
+     * @return list<array{key: string, label: string, kind: string, from: string, to: string}>
+     */
+    public function segments(): array
+    {
+        return $this->segments ??= $this->timeline->timed === []
+            ? RaceCourse::segments($this->race)
+            : RaceCourse::timedSegments($this->race, $this->timeline->timed);
+    }
+
+    /**
      * เวลาของแต่ละช่วง (วิ่ง n สถานี n) จาก splits
      *
      * @return list<array{label: string, kind: string, ms: ?int}>
@@ -191,7 +196,7 @@ final class RaceLiveBoard
             'label' => $seg['label'],
             'kind' => $seg['kind'],
             'ms' => isset($s[$seg['from']], $s[$seg['to']]) ? $s[$seg['to']] - $s[$seg['from']] : null,
-        ], RaceCourse::segments($this->race));
+        ], $this->segments());
     }
 
     public function checkpointLabel(?string $code): string
@@ -201,6 +206,32 @@ final class RaceLiveBoard
         }
 
         return collect($this->checkpoints)->firstWhere('code', $code)['label'] ?? $code;
+    }
+
+    /** ข้อความความคืบหน้าของแถว: เข้าเส้นชัย รอคนที่สอง หรือจุดล่าสุดที่ผ่าน */
+    public function progressLabel(array $row): string
+    {
+        return match (true) {
+            $row['status'] === 'finished' => 'เข้าเส้นชัย',
+            $row['status'] !== 'running' => self::STATUS_LABELS[$row['status']] ?? '',
+            $row['partner'] !== null => 'รอคนที่สองเข้าเส้นชัย',
+            default => $this->checkpointLabel($row['last_code']),
+        };
+    }
+
+    /** คนแรกเข้าเส้นชัยนานเกินนี้แล้วยังไม่เห็นคนที่สอง ให้ทีมงานตรวจ (กติกาให้วิ่งไปด้วยกัน) */
+    public const PARTNER_WAIT_SECONDS = 120;
+
+    /**
+     * ทีมคู่ที่ค้างรอคนที่สองนานผิดปกติ การ์ดใบที่สองน่าจะอ่านไม่ติด
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function stalledPairs(): Collection
+    {
+        return $this->rows()
+            ->filter(fn (array $r) => $r['partner'] && ! $r['partner']['manual'] && $r['partner']['at']->diffInSeconds($this->now) > self::PARTNER_WAIT_SECONDS)
+            ->sortBy(fn (array $r) => $r['partner']['at']->getTimestamp())->values();
     }
 
     /** @return array{not_started: int, running: int, finished: int, out: int} */
@@ -219,56 +250,86 @@ final class RaceLiveBoard
     /**
      * จำนวนที่กำลังอยู่ในแต่ละช่วงของสนาม (วิ่ง n / สถานี n) จากประตูล่าสุดที่ผ่าน
      *
-     * @return list<array{label: string, kind: string, count: int}>
+     * @return list<array{label: string, kind: string, from: string, to: string, count: int}>
      */
-    public function onCourse(): array
+    public function onCourse(?int $categoryId = null): array
     {
-        $running = $this->rows()->where('status', 'running');
+        $running = $this->rowsFor($categoryId)->where('status', 'running')->countBy('last_code');
 
         return array_map(fn (array $seg) => [
             'label' => $seg['label'],
             'kind' => $seg['kind'],
-            'count' => $running->where('last_code', $seg['from'])->count(),
-        ], RaceCourse::segments($this->race));
+            'from' => $seg['from'],
+            'to' => $seg['to'],
+            'count' => (int) $running->get($seg['from'], 0),
+        ], $this->segments());
     }
 
     /**
-     * การผ่านประตูล่าสุด พร้อมใบสมัครของ BIB นั้น (ถ้ามี)
+     * แผนที่สนาม: จับช่วงวิ่งกับสถานีที่วิ่งไปถึงเป็นหนึ่งช่อง ช่องสุดท้ายคือทางเข้าเส้นชัย
      *
-     * @return Collection<int, array{passing: RacePassing, entry: ?RaceEntry, label: string}>
+     * @return list<array{title: string, run: ?array, station: ?array}>
+     */
+    public function legs(?int $categoryId = null): array
+    {
+        $legs = [];
+
+        foreach ($this->onCourse($categoryId) as $seg) {
+            $last = array_key_last($legs);
+
+            if ($seg['kind'] === 'station' && $last !== null && $legs[$last]['station'] === null && $legs[$last]['run']['to'] === $seg['from']) {
+                $legs[$last]['station'] = $seg;
+                $legs[$last]['title'] = $seg['label'];
+
+                continue;
+            }
+
+            $legs[] = ['title' => $seg['to'] === RaceCourse::FINISH ? 'เส้นชัย' : $this->checkpointLabel($seg['to']), 'run' => $seg, 'station' => null];
+        }
+
+        return $legs;
+    }
+
+    /**
+     * การผ่านประตูล่าสุดที่นับแล้ว (เลน A กับ B อ่านซ้ำนับครั้งเดียว การ์ดที่ไม่รู้จักไม่ขึ้นจอ)
+     *
+     * @return Collection<int, array{entry: RaceEntry, code: string, label: string, at: CarbonImmutable}>
      */
     public function latest(int $limit = 10): Collection
     {
-        $byBib = $this->entries->filter(fn (RaceEntry $e) => filled($e->bib))->keyBy(fn (RaceEntry $e) => (string) $e->bib);
+        $entries = $this->entries->keyBy('id');
+        $passes = [];
 
-        // เลน A กับ B อ่านการ์ดเดียวกันที่ประตูเดียวกัน แสดงครั้งเดียว (ครั้งแรกที่ผ่าน)
-        return $this->race->passings()
-            ->latest('passed_at')
-            ->latest('id')
-            ->limit($limit * 4)
-            ->get()
-            ->reverse()
-            ->unique(fn (RacePassing $p) => $p->bib.'|'.$p->checkpoint)
-            ->reverse()
-            ->take($limit)
-            ->values()
-            ->map(fn (RacePassing $p) => ['passing' => $p, 'entry' => $byBib->get($p->bib), 'label' => $this->checkpointLabel($p->checkpoint)]);
+        foreach ($this->timeline->entries as $id => $e) {
+            foreach ($e['times'] as $code => $ms) {
+                $passes[] = [$ms, $id, $code];
+            }
+        }
+
+        rsort($passes);
+
+        return collect(array_slice($passes, 0, $limit))->map(fn (array $p) => [
+            'entry' => $entries->get($p[1]),
+            'code' => $p[2],
+            'label' => $this->checkpointLabel($p[2]),
+            'at' => self::at($p[0]),
+        ]);
     }
 
     /** heartbeat ห่างเกินนี้ถือว่า Race server ขาดการติดต่อ */
     public const HEARTBEAT_STALE_SECONDS = 90;
 
     /**
-     * สถานะการเชื่อมต่อของ Race server: heartbeat ล่าสุด การผ่านประตูล่าสุด ความหน่วงกว่าข้อมูลจะถึงเว็บ และ BIB ที่ไม่ตรงกับใบสมัคร
+     * สถานะการเชื่อมต่อของ Race server: heartbeat ล่าสุด การผ่านประตูล่าสุด ความหน่วงกว่าข้อมูลจะถึงเว็บ
+     * และสิ่งที่ทีมงานต้องแก้ (การ์ดที่ไม่อยู่ในทะเบียน เครื่องอ่านที่ยังไม่จับคู่จุด)
      *
-     * @return array{token: bool, online: bool, seen_at: ?CarbonInterface, beat_at: ?CarbonInterface, status: ?array, last_passing_at: ?CarbonInterface, lag_seconds: ?int, passings: int, unmatched: list<string>}
+     * @return array<string, mixed>
      */
     public function timing(): array
     {
         $tokens = $this->race->timingTokens()->whereNull('revoked_at')->get();
         $beat = $tokens->filter(fn ($t) => $t->last_status_at)->sortByDesc(fn ($t) => $t->last_status_at->getTimestamp())->first();
-        $latest = $this->race->passings()->latest('passed_at')->latest('id')->first(['passed_at', 'created_at']);
-        $known = $this->entries->pluck('bib')->filter()->map(fn ($b) => (string) $b)->flip();
+        $latest = $this->race->passings()->where('event_id', 'not like', RacePassing::STAFF_FINISH.'%')->latest('passed_at')->latest('id')->first(['passed_at', 'created_at']);
 
         return [
             'token' => $tokens->isNotEmpty(),
@@ -276,11 +337,52 @@ final class RaceLiveBoard
             'seen_at' => $tokens->max('last_used_at'),
             'beat_at' => $beat?->last_status_at,
             'status' => $beat?->last_status,
+            'registry_at' => $tokens->max('registry_pulled_at'),
             'last_passing_at' => $latest?->passed_at,
             // ข้อมูลล่าสุดถึงเว็บช้ากว่าเวลาผ่านประตูกี่วินาที (ส่งย้อนคิวหลังเน็ตหลุดจะสูง)
             'lag_seconds' => $latest?->created_at ? max(0, (int) round($latest->passed_at->diffInSeconds($latest->created_at))) : null,
-            'passings' => $this->passings->sum(fn ($g) => $g->count()),
-            'unmatched' => $this->passings->keys()->reject(fn ($bib) => $known->has((string) $bib))->map(fn ($b) => (string) $b)->values()->all(),
+            'passings' => $this->timeline->count,
+            'unmatched' => $this->timeline->unknownBibs,
+            'unknown_minors' => $this->timeline->unknownMinors,
+            'unmapped_readers' => $this->timeline->unmappedReaders,
+        ];
+    }
+
+    /**
+     * เครื่องอ่านจัดตามจุดในสนาม เรียงตามเส้นทาง เครื่องที่ยังไม่จับคู่อยู่ท้ายสุด
+     *
+     * @return Collection<int, array{code: ?string, label: string, readers: Collection<int, RaceReader>}>
+     */
+    public function readerPoints(): Collection
+    {
+        $order = $this->order + [RaceCourse::SHARED => -1, RaceCourse::DESK => 1000];
+
+        return $this->race->readers()->orderBy('code')->get()
+            ->groupBy(fn (RaceReader $r) => $r->checkpoint ?? '')
+            ->map(fn (Collection $group, string $code) => [
+                'code' => $code ?: null,
+                'label' => $code ? RaceCourse::pointLabel($this->race, $code) : 'ยังไม่จับคู่จุด',
+                'readers' => $group,
+            ])
+            ->sortBy(fn (array $g) => $g['code'] === null ? 2000 : ($order[$g['code']] ?? 1500))
+            ->values();
+    }
+
+    /** @return array{athletes: int, held: int, missing_checked_in: int, same_number: Collection<int, RaceEntry>} การ์ดที่แจกแล้วเทียบกับจำนวนผู้แข่ง */
+    public function cards(): array
+    {
+        $held = $this->race->cards()->held()->get(['race_entry_id', 'race_athlete_id', 'minor']);
+        $holders = $held->pluck('race_athlete_id')->flip();
+        $same = $held->groupBy('race_entry_id')->filter(fn (Collection $c) => $c->count() > 1 && $c->unique('minor')->count() === 1);
+        $athletes = $this->entries->flatMap->athletes;
+
+        return [
+            'athletes' => $athletes->count(),
+            'held' => $athletes->filter(fn ($a) => $holders->has($a->id))->count(),
+            'missing_checked_in' => $this->entries->whereNotNull('checked_in_at')
+                ->filter(fn (RaceEntry $e) => $e->athletes->contains(fn ($a) => ! $holders->has($a->id)))->count(),
+            // ทีมคู่ที่สองใบเลขเดียวกัน แยกไม่ออกว่าใครเข้าเส้นชัย
+            'same_number' => $this->entries->whereIn('id', $same->keys())->values(),
         ];
     }
 }

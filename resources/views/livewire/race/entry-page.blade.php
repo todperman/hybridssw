@@ -109,7 +109,7 @@
                         @if ($e->bib)
                             <div class="rounded-2xl bg-accent px-4 py-2 text-center text-ink">
                                 <p class="text-[11px] font-semibold">BIB</p>
-                                <p class="font-display text-[26px] font-extrabold leading-none">{{ $e->bib }}</p>
+                                <p class="font-display text-[26px] font-extrabold leading-none">{{ $e->bibLabel() }}</p>
                             </div>
                         @endif
                     </div>

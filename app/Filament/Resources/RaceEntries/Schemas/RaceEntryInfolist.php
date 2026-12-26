@@ -4,6 +4,7 @@ namespace App\Filament\Resources\RaceEntries\Schemas;
 
 use App\Models\Race;
 use App\Models\RaceAthlete;
+use App\Models\RaceCard;
 use App\Models\RaceConsent;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
@@ -31,7 +32,11 @@ class RaceEntryInfolist
                         ->formatStateUsing(fn (?string $state) => Race::ageGroupText($state)),
                     TextEntry::make('status')->label('สถานะ')->badge()
                         ->helperText(fn (RaceEntry $record) => $record->cancel_reason ? 'เหตุผล: '.$record->cancel_reason : null),
-                    TextEntry::make('bib')->label('BIB')->placeholder('ยังไม่กำหนด'),
+                    TextEntry::make('bib')->label('BIB')->state(fn (RaceEntry $record) => $record->bibLabel())->placeholder('ยังไม่กำหนด'),
+                    TextEntry::make('cards')->label('การ์ดจับเวลา')
+                        ->state(fn (RaceEntry $record) => $record->heldCards()->with('athlete')->orderBy('id')->get()
+                            ->map(fn (RaceCard $c) => $c->minor.' · '.$c->athlete->fullName())->all())
+                        ->listWithLineBreaks()->placeholder('ยังไม่ลงทะเบียน'),
                     TextEntry::make('amount')->label('ยอด')->money('THB')
                         ->helperText(fn (RaceEntry $record) => collect([
                             $record->price_tier,

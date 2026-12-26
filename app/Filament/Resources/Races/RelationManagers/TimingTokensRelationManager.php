@@ -34,7 +34,7 @@ class TimingTokensRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->description('Race server ใช้โทเคนนี้ดึงรายชื่อตาม BIB และส่งเวลาผ่านประตูกับผลทางการเข้ามา วิธีเชื่อมอยู่ในเอกสาร docs/race-timing-api.md')
+            ->description('Race server ใช้โทเคนนี้ดึงทะเบียนการ์ดและส่งเวลาที่อ่านได้กับผลทางการเข้ามา วิธีเชื่อมอยู่ในเอกสาร docs/race-timing-api.md')
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('name')->label('ชื่อเครื่อง')->weight('semibold'),
@@ -45,6 +45,7 @@ class TimingTokensRelationManager extends RelationManager
                     ->description(fn (RaceTimingToken $r) => $r->last_status && isset($r->last_status['readers_online'])
                         ? 'เครื่องอ่านออนไลน์ '.$r->last_status['readers_online'].(isset($r->last_status['readers_total']) ? '/'.$r->last_status['readers_total'] : '')
                         : null),
+                TextColumn::make('registry_pulled_at')->label('ดึงทะเบียนล่าสุด')->since()->placeholder('ยังไม่เคยดึง'),
                 TextColumn::make('revoked_at')->label('สถานะ')
                     ->state(fn (RaceTimingToken $r) => $r->isActive() ? 'ใช้งานได้' : 'ยกเลิกแล้ว')
                     ->badge()

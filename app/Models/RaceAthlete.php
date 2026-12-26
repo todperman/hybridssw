@@ -44,6 +44,11 @@ class RaceAthlete extends Model
         return Attribute::set(fn ($v) => blank($v) ? $v : ThaiPhone::digits($v));
     }
 
+    public function cards(): HasMany
+    {
+        return $this->hasMany(RaceCard::class);
+    }
+
     public function entry(): BelongsTo
     {
         return $this->belongsTo(RaceEntry::class, 'race_entry_id');

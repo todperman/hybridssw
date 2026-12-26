@@ -87,7 +87,7 @@ class RaceEntryResource extends Resource
             ->columns([
                 TextColumn::make('reference')->label('เลขใบสมัคร')->fontFamily('mono')->weight('bold')->copyable()
                     ->searchable()
-                    ->description(fn (RaceEntry $r) => $r->bib ? 'BIB '.$r->bib : null),
+                    ->description(fn (RaceEntry $r) => $r->bib ? 'BIB '.$r->bibLabel() : null),
                 // รูปโปรไฟล์ของผู้แข่งทุกคนในใบ (คนที่ยังไม่อัปโหลดเป็นวงกลมอักษรแรกของชื่อ) รูปนี้ขึ้นจอในสนามวันแข่ง
                 ImageColumn::make('photos')->label('รูป')
                     ->state(fn (RaceEntry $r) => $r->athletes->sortBy('position')
