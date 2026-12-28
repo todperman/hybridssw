@@ -104,7 +104,8 @@ final class RaceLiveBoard
     /** @return array<string, mixed> */
     protected function row(RaceEntry $e): array
     {
-        ['start' => $startMs, 'times' => $ms, 'partner' => $partner] = $this->timeline->entries[$e->id] ?? ['start' => null, 'times' => [], 'partner' => null];
+        ['start' => $startMs, 'times' => $ms, 'partner' => $partner, 'waiting' => $waiting, 'lap' => $lap, 'short' => $short, 'typed' => $typed] = $this->timeline->entries[$e->id]
+            ?? ['start' => null, 'times' => [], 'partner' => null, 'waiting' => null, 'lap' => null, 'short' => [], 'typed' => false];
         $times = array_map(self::at(...), $ms);
         $start = $startMs !== null ? self::at($startMs) : null;
         $splits = $startMs !== null ? array_map(fn (int $t) => $t - $startMs, $ms) : [];
@@ -115,11 +116,16 @@ final class RaceLiveBoard
         $row = [
             'entry' => $e,
             'bib' => $e->bib,
-            'status' => $finished ? 'finished' : ($course ? 'running' : 'not_started'),
+            'status' => $finished ? 'finished' : ($course || $lap ? 'running' : 'not_started'),
             'official' => false,
             'start_at' => $start,
             'last_code' => $last,
-            'last_at' => $last ? $times[$last] : null,
+            'last_at' => $lap ? self::at($lap['at']) : ($last ? $times[$last] : null),
+            // รอบวิ่งที่ครบแล้วหลังจุดล่าสุด (มีจุดนับรอบเท่านั้น) และช่วงที่นับรอบได้ไม่ครบ
+            'lap' => $lap,
+            'short' => $short,
+            // เวลาเข้าเส้นชัยที่เจ้าหน้าที่ใส่เอง
+            'typed' => $typed,
             'progress' => $last !== null ? $this->order[$last] : -1,
             'splits' => $splits,
             'total_ms' => $finished ? $splits[RaceCourse::FINISH] : null,
@@ -127,6 +133,8 @@ final class RaceLiveBoard
             'penalty_ms' => 0,
             // ทีมคู่: คนแรกเข้าเส้นชัยแล้ว เครื่องอ่านยังไม่เห็นคนที่สอง (manual = เจ้าหน้าที่ใส่เวลาให้แล้ว)
             'partner' => $partner ? ['at' => self::at($partner['at']), 'manual' => $partner['manual'] ? self::at($partner['manual']) : null] + $partner : null,
+            // ทีมคู่: จุดที่เห็นการ์ดยังไม่ครบสองใบ ยังไม่นับว่าผ่าน ห่างกันแค่ไม่กี่วินาทียังไม่บอก ข้อความบนจอจึงไม่สลับทุกรอบ
+            'waiting' => $waiting && $this->now->getTimestampMs() - $waiting['at'] >= self::WAITING_AFTER_MS ? ['at' => self::at($waiting['at'])] + $waiting : null,
             'rank_age_group' => null,
             'given_rank' => null,
         ];
@@ -140,6 +148,8 @@ final class RaceLiveBoard
                 'total_ms' => $official->status === 'finished' ? $official->total_ms : null,
                 'elapsed_ms' => null,
                 'partner' => null,
+                'waiting' => null,
+                'lap' => null,
                 'penalty_ms' => $official->penalty_ms,
                 'splits' => $official->splits ?: $splits,
                 'rank_age_group' => $official->rank_age_group,
@@ -160,8 +170,8 @@ final class RaceLiveBoard
     protected function rank(Collection $group): Collection
     {
         $sorted = $group->sort(function (array $a, array $b) {
-            return [self::STATUS_ORDER[$a['status']] ?? 9, $a['given_rank'] ?? PHP_INT_MAX, $a['total_ms'] ?? PHP_INT_MAX, -$a['progress'], $a['last_at']?->getTimestamp() ?? PHP_INT_MAX, (int) $a['bib'], $a['entry']->id]
-                <=> [self::STATUS_ORDER[$b['status']] ?? 9, $b['given_rank'] ?? PHP_INT_MAX, $b['total_ms'] ?? PHP_INT_MAX, -$b['progress'], $b['last_at']?->getTimestamp() ?? PHP_INT_MAX, (int) $b['bib'], $b['entry']->id];
+            return [self::STATUS_ORDER[$a['status']] ?? 9, $a['given_rank'] ?? PHP_INT_MAX, $a['total_ms'] ?? PHP_INT_MAX, -$a['progress'], -($a['lap']['lap'] ?? 0), $a['last_at']?->getTimestamp() ?? PHP_INT_MAX, (int) $a['bib'], $a['entry']->id]
+                <=> [self::STATUS_ORDER[$b['status']] ?? 9, $b['given_rank'] ?? PHP_INT_MAX, $b['total_ms'] ?? PHP_INT_MAX, -$b['progress'], -($b['lap']['lap'] ?? 0), $b['last_at']?->getTimestamp() ?? PHP_INT_MAX, (int) $b['bib'], $b['entry']->id];
         })->values();
 
         $leader = $sorted->first(fn ($r) => $r['status'] === 'finished')['total_ms'] ?? null;
@@ -212,6 +222,10 @@ final class RaceLiveBoard
             return 'ยังไม่ออกตัว';
         }
 
+        if ($lap = RaceLaps::parse($code)) {
+            return 'รอบ '.$lap['lap'].'/'.($lap['leg'] > count($this->race->stationList()) ? $this->race->finishLaps() : $this->race->runLaps());
+        }
+
         return collect($this->checkpoints)->firstWhere('code', $code)['label'] ?? $code;
     }
 
@@ -220,10 +234,34 @@ final class RaceLiveBoard
     {
         return match (true) {
             $row['status'] === 'finished' => 'เข้าเส้นชัย',
-            $row['status'] !== 'running' => self::STATUS_LABELS[$row['status']] ?? '',
             $row['partner'] !== null => 'รอคนที่สองเข้าเส้นชัย',
-            default => $this->checkpointLabel($row['last_code']),
+            $row['waiting'] !== null => 'รอคนที่สอง'.$this->checkpointLabel($row['waiting']['code']),
+            $row['status'] !== 'running' => self::STATUS_LABELS[$row['status']] ?? '',
+            default => $this->lastLabel($row),
         };
+    }
+
+    /** จุดหรือรอบล่าสุดที่ผ่าน */
+    protected function lastLabel(array $row): string
+    {
+        return $row['lap']
+            ? ($row['lap']['leg'] > count($this->race->stationList()) ? 'วิ่งเข้าเส้นชัย ' : 'วิ่งแล้ว ').$row['lap']['lap'].'/'.$row['lap']['of'].' รอบ'
+            : $this->checkpointLabel($row['last_code']);
+    }
+
+    /**
+     * ใบที่เข้าสถานีทั้งที่นับรอบวิ่งได้ไม่ครบ วิ่งไม่ครบหรือการ์ดอ่านพลาด ให้กรรมการตัดสิน
+     *
+     * @return Collection<int, array{row: array<string, mixed>, label: string}>
+     */
+    public function shortRuns(): Collection
+    {
+        $stations = array_column($this->race->stationList(), 'name');
+
+        return $this->rows()->filter(fn (array $r) => $r['short'] !== [] && ! $r['official'])->values()->map(fn (array $r) => [
+            'row' => $r,
+            'label' => collect($r['short'])->map(fn (int $laps, int $leg) => $laps.'/'.$this->race->runLaps().' รอบก่อนเข้า '.($stations[$leg - 1] ?? $leg))->implode(', '),
+        ]);
     }
 
     /**
@@ -248,8 +286,27 @@ final class RaceLiveBoard
         }, $this->race->stationList(), array_keys($this->race->stationList()));
     }
 
+    /** วิ่งรอบสุดท้ายอยู่แต่ไม่เห็นการ์ดนานเกินนี้ น่าจะเข้าเส้นชัยไปแล้วโดยอ่านไม่ครบรอบ */
+    public const FINAL_WAIT_SECONDS = 240;
+
+    /**
+     * ใบที่ค้างอยู่ช่วงสุดท้าย (มีจุดนับรอบเท่านั้น) ให้ทีมงานใส่เวลาจากนาฬิกาของกรรมการ
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function stuckAtTheEnd(): Collection
+    {
+        return $this->rows()
+            ->filter(fn (array $r) => $r['status'] === 'running' && ! $r['partner'] && ($r['lap']['leg'] ?? 0) > count($this->race->stationList())
+                && $r['last_at']->diffInSeconds($this->now) > self::FINAL_WAIT_SECONDS)
+            ->sortBy(fn (array $r) => $r['last_at']->getTimestamp())->values();
+    }
+
     /** คนแรกเข้าเส้นชัยนานเกินนี้แล้วยังไม่เห็นคนที่สอง ให้ทีมงานตรวจ (กติกาให้วิ่งไปด้วยกัน) */
     public const PARTNER_WAIT_SECONDS = 120;
+
+    /** คู่มาช้าเกินนี้จึงขึ้นว่า "รอคนที่สอง" */
+    public const WAITING_AFTER_MS = 5000;
 
     /**
      * ทีมคู่ที่ค้างรอคนที่สองนานผิดปกติ การ์ดใบที่สองน่าจะอ่านไม่ติด
@@ -261,6 +318,18 @@ final class RaceLiveBoard
         return $this->rows()
             ->filter(fn (array $r) => $r['partner'] && ! $r['partner']['manual'] && $r['partner']['at']->diffInSeconds($this->now) > self::PARTNER_WAIT_SECONDS)
             ->sortBy(fn (array $r) => $r['partner']['at']->getTimestamp())->values();
+    }
+
+    /**
+     * ทีมคู่ที่จุดระหว่างทางเห็นการ์ดใบเดียวนานผิดปกติ คู่อาจยังตามมาไม่ถึงหรือการ์ดอ่านไม่ติด
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function splitPairs(): Collection
+    {
+        return $this->rows()
+            ->filter(fn (array $r) => $r['waiting'] && $r['waiting']['at']->diffInSeconds($this->now) > self::PARTNER_WAIT_SECONDS)
+            ->sortBy(fn (array $r) => $r['waiting']['at']->getTimestamp())->values();
     }
 
     /**
@@ -288,7 +357,7 @@ final class RaceLiveBoard
             'at' => $at,
             'label' => match (true) {
                 $at !== null => 'เข้าเส้นชัย '.$at->format('H:i').' น.',
-                $row['status'] === 'running' => 'กำลังแข่ง ล่าสุด'.$this->checkpointLabel($row['last_code']).' '.$row['last_at']?->format('H:i').' น.',
+                $row['status'] === 'running' => 'กำลังแข่ง ล่าสุด'.$this->lastLabel($row).' '.$row['last_at']?->format('H:i').' น.',
                 default => self::STATUS_LABELS[$row['status']],
             },
         ];
@@ -434,7 +503,7 @@ final class RaceLiveBoard
      */
     public function readerPoints(): Collection
     {
-        $order = $this->order + [RaceCourse::SHARED => -1, RaceCourse::DESK => 1000];
+        $order = $this->order + [RaceCourse::SHARED => -1, RaceCourse::LAP => 0.1, RaceCourse::ZONE_IN => 0.2, RaceCourse::ZONE_OUT => 0.3, RaceCourse::DESK => 1000];
 
         return $this->race->readers()->orderBy('code')->get()
             ->groupBy(fn (RaceReader $r) => $r->checkpoint ?? '')

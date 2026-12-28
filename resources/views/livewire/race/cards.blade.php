@@ -14,7 +14,7 @@
     $next = $stock->next();
 @endphp
 
-<div @if ($giving && $desk && $entry) wire:poll.2s @else wire:poll.15s @endif
+<div @if ($giving && $desk && $entry) wire:poll.2s @else wire:poll.5s @endif
      x-data="{
         focus(ref) { $nextTick(() => setTimeout(() => { const el = $root.querySelector(ref); if (el) { el.focus(); el.select?.(); } }, 30)); },
      }"
@@ -94,7 +94,8 @@
             <div class="mt-4 grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-8">
                 {{-- หาผู้แข่ง --}}
                 <section aria-label="หาผู้แข่ง" @class(['hidden lg:block' => $entry])>
-                    <form wire:submit="submitSearch" class="relative">
+                    {{-- เครื่องสแกนพิมพ์แล้วกด Enter ทันที ก่อนที่ช่องค้นหาจะส่งค่าเอง จึงส่งค่าไปพร้อมกัน --}}
+                    <form x-data x-on:submit.prevent="$wire.set('search', $el.querySelector('input').value, false); $wire.submitSearch()" class="relative">
                         <label for="desk-search" class="sr-only">สแกน QR ในตั๋ว หรือพิมพ์ BIB ชื่อ หรือเบอร์โทร</label>
                         @svg('lucide-scan-line', 'pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted')
                         <input id="desk-search" data-search type="search" wire:model.live.debounce.300ms="search" autofocus autocomplete="off" autocapitalize="characters" spellcheck="false"
@@ -176,15 +177,31 @@
                         {{-- ทีมคู่หยุดเวลาที่คนที่สอง ถ้าการ์ดใบที่สองอ่านไม่ติด ใส่เวลาจากนาฬิกาของกรรมการได้ --}}
                         @if ($partner)
                             @php($missing = $entry->athletes->whereIn('id', $partner['athletes'])->map->fullName()->implode(' และ '))
-                            <form wire:submit="savePartnerTime" wire:key="partner" class="desk-notice is-warning mt-5 !block">
+                            <form wire:submit="saveFinishTime" wire:key="partner" class="desk-notice is-warning mt-5 !block">
                                 <p class="font-semibold">{{ $partner['manual'] ? 'ทีมเข้าเส้นชัย '.$partner['manual']->format('H:i:s').' น. (เจ้าหน้าที่ใส่เอง)' : 'รอ '.$missing.' เข้าเส้นชัย' }}</p>
                                 <p class="mt-1 text-[14.5px]">คนแรกเข้าเส้นชัย <span class="tabular-nums">{{ $partner['at']->format('H:i:s') }}</span> น. เครื่องอ่านยังไม่เห็นการ์ดของ {{ $missing }} {{ $partner['manual'] ? 'ถ้าเวลาจริงตามมาทีหลัง ระบบใช้เวลาจริงแทน' : 'ถ้าเข้าแล้วแต่การ์ดอ่านไม่ติด ใส่เวลาจากนาฬิกาของกรรมการ' }}</p>
                                 <div class="mt-3 flex flex-wrap gap-2.5 sm:flex-nowrap">
                                     <label for="partner-time" class="sr-only">เวลาที่ {{ $missing }} เข้าเส้นชัย</label>
-                                    <input id="partner-time" type="text" inputmode="text" maxlength="8" autocomplete="off" wire:model="partnerTime" placeholder="เช่น {{ $partner['at']->addSeconds(5)->format('H:i:s') }}" class="desk-input min-w-0 flex-1 tabular-nums">
-                                    <button type="submit" wire:loading.attr="disabled" wire:target="savePartnerTime" class="desk-btn w-full sm:w-auto">{{ $partner['manual'] ? 'แก้เวลา' : 'บันทึกเวลา' }}</button>
+                                    <input id="partner-time" type="text" inputmode="text" maxlength="8" autocomplete="off" wire:model="finishTime" placeholder="เช่น {{ $partner['at']->addSeconds(5)->format('H:i:s') }}" class="desk-input min-w-0 flex-1 tabular-nums">
+                                    <button type="submit" wire:loading.attr="disabled" wire:target="saveFinishTime" class="desk-btn w-full sm:w-auto">{{ $partner['manual'] ? 'แก้เวลา' : 'บันทึกเวลา' }}</button>
                                 </div>
                             </form>
+                        @elseif ($run && $run['start_at'] && ! $run['official'])
+                            <details wire:key="finish-{{ $entry->id }}-{{ $run['typed'] ? 1 : 0 }}" wire:ignore.self class="mt-5 rounded-lg2 border border-line px-4" @if ($run['typed']) open @endif>
+                                <summary class="flex min-h-[52px] cursor-pointer flex-wrap items-center justify-between gap-x-4 py-2 text-[15px]">
+                                    <span class="font-semibold text-ink">{{ $run['typed'] ? 'เข้าเส้นชัย '.$run['last_at']->format('H:i:s').' น. (เจ้าหน้าที่ใส่เอง)' : $board->progressLabel($run).' '.$run['last_at']->format('H:i:s').' น.' }}</span>
+                                    <span class="font-medium text-brand-deep">ใส่เวลาเข้าเส้นชัยเอง</span>
+                                </summary>
+                                <form wire:submit="saveFinishTime" class="pb-4">
+                                    <p class="text-[14.5px] text-muted">ใช้เมื่อเข้าเส้นชัยแล้วแต่การ์ดอ่านไม่ติด ใส่เวลาจากนาฬิกาของกรรมการ</p>
+                                    <div class="mt-3 flex flex-wrap gap-2.5 sm:flex-nowrap">
+                                        <label for="finish-time" class="sr-only">เวลาเข้าเส้นชัย</label>
+                                        <input id="finish-time" type="text" inputmode="text" maxlength="8" autocomplete="off" wire:model="finishTime" placeholder="เช่น {{ now()->format('H:i:s') }}" class="desk-input min-w-0 flex-1 tabular-nums">
+                                        <button type="submit" wire:loading.attr="disabled" wire:target="saveFinishTime" class="desk-btn w-full sm:w-auto">{{ $run['typed'] ? 'แก้เวลา' : 'บันทึกเวลา' }}</button>
+                                    </div>
+                                    @if ($run['typed'])<button type="button" wire:click="saveFinishTime(true)" wire:confirm="เอาเวลาที่ใส่เองออก? ใบนี้จะกลับไปเป็นกำลังแข่งถ้าเครื่องอ่านไม่เห็นเข้าเส้นชัย" class="mt-2 min-h-[40px] text-[14px] font-medium text-muted hover:text-red-700 hover:underline">เอาเวลานี้ออก</button>@endif
+                                </form>
+                            </details>
                         @endif
 
                         {{-- แจกการ์ดที่ใช้ต่อไปก่อนแล้วมาลงทะเบียนทีหลัง: เลือกเวลาออกตัวที่เครื่องอ่านเห็นไว้ --}}
@@ -284,7 +301,7 @@
                     @else
                         <div class="hidden rounded-lg2 border-2 border-dashed border-line px-8 py-16 text-center lg:block">
                             <p class="font-display text-[19px] font-bold text-ink">สแกน QR ในตั๋วของผู้แข่ง</p>
-                            <p class="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-muted">หรือเลือกจากรายการ แล้วใส่เลขบนการ์ด (Minor) ให้ผู้แข่งทีละคน</p>
+                            <p class="mx-auto mt-2 max-w-md text-[15px] leading-relaxed text-muted">หรือเลือกจากรายการ แล้วใส่เลขบนการ์ด (Minor) ให้ผู้แข่งทีละคน</p>
                         </div>
                     @endif
                 </section>

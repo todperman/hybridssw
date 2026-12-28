@@ -89,7 +89,7 @@ class AuditLog extends Model
             'race_card.reopened' => 'ยกเลิกการคืนการ์ดจับเวลา',
             'race_card.counts_from' => 'เลือกเวลาเริ่มนับของการ์ดที่ใช้ต่อ',
             'race_card.numbers' => 'ตั้งเลขการ์ดที่มี',
-            'race.partner_finish' => 'ใส่เวลาเข้าเส้นชัยของทีมคู่เอง',
+            'race.partner_finish' => 'ใส่เวลาเข้าเส้นชัยเอง',
             'race.bibs_issued' => 'ออก BIB ให้ใบที่ยังไม่มี',
             'trainer.approved' => 'อนุมัติเทรนเนอร์',
             'trainer.rejected' => 'ไม่อนุมัติเทรนเนอร์',

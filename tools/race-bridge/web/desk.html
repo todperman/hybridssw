@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ลงทะเบียนการ์ดในสนาม</title>
+    <link rel="stylesheet" href="/site.css">
+    <link rel="stylesheet" href="/base.css">
+</head>
+<body class="desk-page">
+    <header class="top"><div>
+        <img src="/brand-light.png" alt="Hybrid SSW">
+        <nav aria-label="งานของโต๊ะ">
+            <button type="button" class="desk-tab" data-mode="give">แจกการ์ด</button>
+            <button type="button" class="desk-tab" data-mode="return">รับคืน</button>
+            <a href="/" class="desk-tab">จอผลสด</a>
+            <a href="/status" class="desk-tab">ตรวจระบบ</a>
+        </nav>
+    </div></header>
+    <main class="page">
+        <div id="head"></div>
+        <div id="notice" class="stack" aria-live="assertive"></div>
+        <div id="body"></div>
+    </main>
+    <script src="/live.js"></script>
+    <script src="/desk.js"></script>
+</body>
+</html>

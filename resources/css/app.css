@@ -2151,6 +2151,14 @@
     .ls-roster { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+/* มือถือ: การ์ดเล็กแคบ เวลาและความคืบหน้าอยู่คนละบรรทัด จำนวนรอบจึงไม่ถูกตัด */
+@media (max-width: 699px) {
+    .ls-hero:not(.is-first) .ls-hero-time { flex-direction: column; gap: calc(var(--u) * .5); }
+    .ls-hero:not(.is-first) .ls-note { max-width: 100%; }
+    .ls-hero:not(.is-first) .ls-media { bottom: 48%; }
+    .ls-hero:not(.is-first)::after { background: linear-gradient(to top, #0a3142 49%, rgba(10, 49, 66, .6) 57%, transparent 68%); }
+}
+
 /* แท็บเล็ตและจอตั้งแนวตั้ง: ขยายตามความกว้าง */
 @media (min-width: 700px) and (orientation: portrait) {
     .ls { --u: 1.1vw; }

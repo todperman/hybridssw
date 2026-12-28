@@ -9,11 +9,14 @@ use App\Models\RaceAthlete;
 use App\Models\RaceCard;
 use App\Models\RaceCategory;
 use App\Models\RaceEntry;
+use App\Models\RacePassing;
 use App\Models\RaceReader;
 use App\Models\RaceResult;
 use App\Models\RaceTimingToken;
+use App\Services\Races\RaceCardFieldSync;
 use App\Services\Races\RaceTimingIngest;
 use App\Support\RaceCourse;
+use App\Support\RaceFieldSnapshot;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +30,7 @@ use Illuminate\Validation\Rule;
  *
  * Race server ดึง: race (ข้อมูลงานและจุดจับเวลา) tags (ทะเบียนการ์ด) start-list (รายชื่อตาม BIB)
  * Race server ส่ง: hits หรือ passings (การอ่านการ์ดระหว่างแข่ง) results (ผลทางการ) heartbeat (สถานะเครื่อง)
+ * เครื่องในสนามที่ลงทะเบียนการ์ดและแสดงผลเอง (tools/race-bridge) ใช้ sync, passings (GET) และ cards
  * ทุกการส่งเข้าส่งซ้ำได้: passings กันซ้ำด้วย id ส่วน results เขียนทับผลเดิมของ BIB นั้น
  */
 class RaceTimingController extends Controller
@@ -34,6 +38,11 @@ class RaceTimingController extends Controller
     public const MAX_PASSINGS = 500;
 
     public const MAX_RESULTS = 1000;
+
+    public const MAX_CARD_OPERATIONS = 100;
+
+    /** เครื่องในสนามถามทะเบียนทุกไม่กี่วินาที เวลา "ดึงล่าสุด" บันทึกห่างกันเท่านี้ก็พอ */
+    private const PULLED_EVERY_SECONDS = 10;
 
     protected function token(Request $request): RaceTimingToken
     {
@@ -249,11 +258,63 @@ class RaceTimingController extends Controller
     protected function registry(Request $request, array $content, \Closure $body): JsonResponse|Response
     {
         $etag = '"'.md5(json_encode($content)).'"';
-        $this->token($request)->forceFill(['registry_pulled_at' => now()])->saveQuietly();
+        $token = $this->token($request);
+
+        if (! $token->registry_pulled_at?->gt(now()->subSeconds(self::PULLED_EVERY_SECONDS))) {
+            $token->forceFill(['registry_pulled_at' => now()])->saveQuietly();
+        }
 
         return trim((string) $request->header('If-None-Match')) === $etag
             ? response('', 304, ['ETag' => $etag])
             : response()->json($body(), 200, ['ETag' => $etag]);
+    }
+
+    /** GET sync: รายชื่อ ทะเบียนการ์ด จุดของเครื่องอ่าน และผลที่เจ้าหน้าที่ใส่เอง ครบในคำขอเดียว รองรับ ETag */
+    public function sync(Request $request): JsonResponse|Response
+    {
+        $data = RaceFieldSnapshot::build($this->raceOf($request));
+
+        return $this->registry($request, $data, fn () => ['data' => $data, 'server_time' => self::iso(now())]);
+    }
+
+    /**
+     * GET passings?after=<id>: เวลาที่เว็บเก็บไว้แล้ว เรียงตามลำดับที่ได้รับ ให้เครื่องในสนามที่เพิ่งเปิดหรือเปลี่ยนเครื่องมีข้อมูลครบ
+     * event ใช้กติกาเดียวกับ hits (Reader:boot:seq) เครื่องในสนามจึงรู้ว่ารายการไหนมีอยู่แล้ว
+     */
+    public function recordedPassings(Request $request): JsonResponse
+    {
+        $after = max(0, (int) $request->query('after'));
+        $rows = $this->raceOf($request)->passings()
+            ->where('id', '>', $after)->where('event_id', 'not like', RacePassing::STAFF_FINISH.'%')
+            ->orderBy('id')->limit(self::MAX_RESULTS)->get();
+
+        return response()->json([
+            'data' => $rows->map(fn (RacePassing $p) => [
+                'id' => $p->id,
+                'event' => $p->event_id,
+                'reader' => $p->reader,
+                'minor' => $p->minor,
+                'bib' => $p->bib,
+                'checkpoint' => $p->checkpoint,
+                'at_ms' => (int) $p->passed_at->getTimestampMs(),
+            ]),
+            'next' => $rows->last()?->id ?? $after,
+            'more' => $rows->count() === self::MAX_RESULTS,
+        ]);
+    }
+
+    /** POST cards: ลงทะเบียนและรับคืนการ์ดที่ทำบนเครื่องในสนาม ตอบผลทีละรายการ ส่งซ้ำได้ (ดู RaceCardFieldSync) */
+    public function cards(Request $request, RaceCardFieldSync $sync): JsonResponse
+    {
+        $request->validate([
+            'operations' => ['required', 'array', 'min:1', 'max:'.self::MAX_CARD_OPERATIONS],
+            'operations.*' => ['array'],
+        ]);
+
+        return response()->json([
+            'results' => $sync->apply($this->token($request), $request->input('operations')),
+            'server_time' => self::iso(now()),
+        ]);
     }
 
     /**

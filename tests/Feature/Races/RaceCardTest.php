@@ -439,6 +439,14 @@ class RaceCardTest extends TestCase
         $this->assertNull($typed->verified_at);
         $this->send([$this->hit('DESK-1', 300, '06:00:00')]);
         $this->assertNotNull($typed->fresh()->verified_at);
+
+        // ไม่มีเครื่องอ่านที่โต๊ะ: จุดไหนในสนามเห็นหลังลงทะเบียนก็ยืนยันได้ เวลาก่อนลงทะเบียนเป็นของคนอื่น
+        $this->reader('A1', RaceCourse::START);
+        $other = $this->give($this->racer('เดี่ยว ชาย', 'ปิติ'), 301);
+        $this->send([$this->hit('A1', 301, '05:59:00')]);
+        $this->assertNull($other->fresh()->verified_at);
+        $this->send([$this->hit('A1', 301, '06:00:01')]);
+        $this->assertNotNull($other->fresh()->verified_at);
     }
 
     #[Test]
@@ -505,8 +513,63 @@ class RaceCardTest extends TestCase
         $this->send([$this->hit('A1', 102, '08:21:40.500'), $this->hit('A1', 102, '08:21:44')]);
         $row = $this->board('2027-02-20 08:23')->rows()->first();
         $this->assertSame(['finished', 3099500, null], [$row['status'], $row['total_ms'], $row['partner']]);
-        // จุดระหว่างทางใช้คนแรกที่ผ่าน ออกตัวใช้ครั้งสุดท้ายก่อนไปจุดถัดไป
-        $this->assertSame(2999000, $row['splits']['ST8-OUT']);
+        // จุดระหว่างทางใช้เวลาของใบหลัง (08:20:02) ออกตัวใช้ครั้งสุดท้ายก่อนไปจุดถัดไป
+        $this->assertSame(3001000, $row['splits']['ST8-OUT']);
+    }
+
+    #[Test]
+    public function a_pair_passes_a_point_only_when_both_cards_are_seen_close_together(): void
+    {
+        foreach (['A1' => 'START-FINISH', 'A2' => 'ST1-IN', 'A3' => 'ST1-OUT'] as $code => $point) {
+            $this->race->readers()->firstOrCreate(['code' => $code], ['checkpoint' => $point]);
+        }
+
+        $pair = $this->racer('คู่ ผสม', 'มานะ', '12');
+        $this->give($pair, 101);
+        $this->give($pair, 102, 2);
+        $second = $pair->athletes->firstWhere('position', 2)->id;
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 09:00'));
+        $row = function (string $now) use (&$board) {
+            return ($board = $this->board('2027-02-20 '.$now))->rows()->first();
+        };
+
+        // แตะใบเดียว ทีมยังไม่ออกตัว
+        $this->send([$this->hit('A1', 101, '07:30:00')]);
+        $r = $row('07:30:05');
+        $this->assertSame(['not_started', null, 'รอคนที่สองออกตัว', [$second]], [$r['status'], $r['start_at'], $board->progressLabel($r), $r['waiting']['athletes']]);
+
+        // อีกใบมาหลังเกินหนึ่งนาที ยังไม่ถือว่าพร้อมกัน พอเห็นใกล้กันจึงเริ่มจับเวลาจากใบหลัง
+        $this->send([$this->hit('A1', 102, '07:31:30')]);
+        $this->assertNull($row('07:31:35')['start_at']);
+        $this->send([$this->hit('A1', 101, '07:32:10'), $this->hit('A1', 102, '07:32:14.500')]);
+        $r = $row('07:32:20');
+        $this->assertSame(['running', '07:32:14', null, 'ออกตัว'], [$r['status'], $r['start_at']->format('H:i:s'), $r['waiting'], $board->progressLabel($r)]);
+
+        // คนแรกถึงสถานี 1 ก่อน ทีมยังอยู่ช่วงวิ่ง คู่ตามมาทันจึงนับ
+        $this->send([$this->hit('A2', 102, '07:38:00')]);
+        $r = $row('07:38:10');
+        $this->assertSame(['START', 'รอคนที่สอง'.$board->checkpointLabel('ST1-IN')], [$r['last_code'], $board->progressLabel($r)]);
+        Livewire::test(Live::class, ['slug' => $this->race->slug])->assertSee('รอคนที่สอง');
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 07:42'));
+        $this->actingAs($this->staff)->get(route('race.monitor', $this->race->slug))->assertSee('ทีมคู่ที่เห็นการ์ดไม่ครบสองใบ 1 ทีม');
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 09:00'));
+
+        // การ์ดของอีกคนอ่านไม่ติดที่สถานี 1 เลย แต่ทั้งคู่ออกจากสถานีพร้อมกัน จุดที่ขาดเติมให้เอง
+        $this->send([$this->hit('A3', 101, '07:45:00'), $this->hit('A3', 102, '07:45:20')]);
+        $r = $row('07:46:00');
+        $this->assertSame(['ST1-OUT', 345500, 785500, null], [$r['last_code'], $r['splits']['ST1-IN'], $r['splits']['ST1-OUT'], $r['waiting']]);
+
+        // ปรับช่วงห่างในหลังบ้านแล้วคำนวณใหม่ทันที
+        $this->race->update(['pair_gap_seconds' => 10]);
+        $this->assertSame('START', $row('07:46:00')['last_code']);
+
+        // คืนการ์ดของคู่ที่ไม่แข่งต่อ ทีมนับจากใบที่เหลือ
+        $this->race->update(['pair_gap_seconds' => 60]);
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 07:50'));
+        app(RaceCardService::class)->returnByMinor($this->race, 102, $this->staff, confirmed: true);
+        $this->travelTo(CarbonImmutable::parse('2027-02-20 09:00'));
+        $this->send([$this->hit('A2', 101, '07:55:00')]);
+        $this->assertNull($row('07:56:00')['waiting']);
     }
 
     #[Test]
@@ -540,6 +603,90 @@ class RaceCardTest extends TestCase
         $this->assertSame(3089000, $this->board('2027-02-20 08:22')->rows()->first()['total_ms']);
     }
 
+    /** วิ่งหนึ่งช่วงตามผังสนาม: ผ่านจุดนับรอบ ทางเข้า ทางออก และจุดออกตัวทุกรอบ แล้วเข้าสถานี */
+    private function leg(int $minor, CarbonImmutable $from, int $laps, bool $station = true): array
+    {
+        $hits = [];
+        $see = function (string $gate, CarbonImmutable $at) use (&$hits, $minor) {
+            $hits[] = $this->hit($gate, $minor, $at->format('H:i:s'));
+        };
+
+        for ($n = 1; $n <= $laps; $n++) {
+            $from = $from->addSeconds(30);
+            $see('L', $from);
+            $see('I', $from->addSeconds(3));
+            $see('O', $from->addSeconds(4));
+            $n < $laps && $see('S', $from->addSeconds(10));
+        }
+
+        if ($station) {
+            $see('O', $from = $from->addSeconds(90));
+            $see('S', $from->addSeconds(7));
+        }
+
+        return [$hits, $from];
+    }
+
+    #[Test]
+    public function laps_decide_when_a_racer_enters_a_station_and_when_the_race_ends(): void
+    {
+        foreach (['S' => 'START', 'L' => 'LAP', 'I' => 'STATION-IN', 'O' => 'STATION-OUT'] as $code => $point) {
+            $this->reader($code, $point);
+        }
+
+        $entry = $this->racer('เดี่ยว ชาย', '012');
+        app(RaceCardService::class)->register($entry->athletes->first(), 101, $this->staff);
+        $t = CarbonImmutable::parse('2027-02-20 08:00:00');
+        $this->travelTo($t->addHours(4));
+        $this->send([$this->hit('S', 101, '08:00:00')]);
+        $row = fn () => $this->board('2027-02-20 12:00')->rows()->first();
+        $label = fn () => $this->board('2027-02-20 12:00')->progressLabel($row());
+
+        [$hits, $end] = $this->leg(101, $t, 3, station: false);
+        $this->send($hits);
+        $this->assertSame(['running', 'START', 'วิ่งแล้ว 3/5 รอบ'], [$row()['status'], $row()['last_code'], $label()], 'วิ่งผ่านทางเข้าสถานียังไม่ใช่การเข้า');
+        $this->assertSame('next', $this->board('2027-02-20 12:00')->stationStates($row())[0]['state']);
+
+        [$hits] = $this->leg(101, $end, 2);
+        $this->send(array_slice($hits, 0, -2));
+        $this->assertSame('ST1-IN', $row()['last_code']);
+        $this->race->passings()->delete();
+
+        $all = [$this->hit('S', 101, '08:00:00')];
+
+        for ($leg = 1; $leg <= 8; $leg++) {
+            [$hits, $t] = $this->leg(101, $t, $leg === 3 ? 4 : 5);
+            $all = [...$all, ...$hits];
+        }
+
+        [$last, $t] = $this->leg(101, $t, 5, station: false);
+        collect([...$all, ...array_slice($last, 0, -3)])->chunk(100)->each(fn ($c) => $this->send($c->values()->all()));
+        $this->assertSame(['running', 'ST8-OUT', 'วิ่งเข้าเส้นชัย 4/5 รอบ'], [$row()['status'], $row()['last_code'], $label()]);
+
+        $this->actingAs($this->staff)->get(route('race.monitor', $this->race->slug))
+            ->assertSee('นับรอบวิ่งได้ไม่ครบ 1 ใบ')->assertSee('4/5 รอบก่อนเข้า Sled Pull')->assertSee('น่าจะเข้าเส้นชัยแล้วแต่นับรอบไม่ครบ 1 ใบ');
+
+        // รอบสุดท้ายอ่านไม่ติด เจ้าหน้าที่ใส่เวลาเอง แล้วเอาออกได้
+        $desk = Livewire::actingAs($this->staff)->test(Cards::class, ['slug' => $this->race->slug])->call('choose', $entry->reference)->assertSee('วิ่งเข้าเส้นชัย 4/5 รอบ');
+        $desk->set('finishTime', '08:01:00')->call('saveFinishTime')->assertSee('ต้องไม่ก่อนหน้านั้น');
+        $desk->set('finishTime', '')->call('saveFinishTime')->assertSee('ชั่วโมง:นาที:วินาที');
+        $desk->set('finishTime', $t->addSecond()->format('H:i:s'))->call('saveFinishTime')->assertSee('เจ้าหน้าที่ใส่เอง');
+        $this->assertSame('finished', $row()['status']);
+        $desk->call('saveFinishTime', true)->assertSee('เอาเวลาที่ใส่เองออกแล้ว');
+        $this->assertSame('running', $row()['status']);
+
+        // เครื่องอ่านเห็นรอบสุดท้าย = เข้าเส้นชัย และการเดินผ่านหลังจากนั้นไม่เปลี่ยนผล
+        $this->send([...array_slice($last, -3), $this->hit('S', 101, '09:30:00'), $this->hit('L', 101, '09:31:00'), $this->hit('I', 101, '09:31:10')]);
+        $this->assertSame(['finished', $t->diffInMilliseconds(CarbonImmutable::parse('2027-02-20 08:00:00'), true)], [$row()['status'], (float) $row()['total_ms']]);
+        $this->assertCount(0, $this->board('2027-02-20 12:00')->handovers(), 'คนที่แข่งจบเดินผ่านประตูไม่ใช่การ์ดที่แจกต่อ');
+
+        // กติกาแก้ได้ในหลังบ้าน ผลคำนวณใหม่ทันที
+        Livewire::actingAs($this->staff)->test(ReadersRelationManager::class, ['ownerRecord' => $this->race, 'pageClass' => EditRace::class])
+            ->callTableAction('timingRules', data: ['run_laps' => 5, 'finish_laps' => 0, 'pair_gap_seconds' => 45])->assertHasNoTableActionErrors();
+        $this->assertSame([0, 45], [$this->race->fresh()->finish_laps, $this->race->fresh()->pair_gap_seconds]);
+        $this->assertSame($row()['splits']['ST8-OUT'], $row()['total_ms']);
+    }
+
     #[Test]
     public function staff_enter_the_second_partners_time_when_the_card_was_not_read(): void
     {
@@ -554,16 +701,16 @@ class RaceCardTest extends TestCase
             ->assertSee('คนแรกเข้าเส้นชัย')->assertSee('08:21:00');
 
         foreach (['8.21' => 'ชั่วโมง:นาที:วินาที', '08:20:59' => 'ต้องไม่ก่อนหน้านั้น', '08:27:00' => 'ยังมาไม่ถึง'] as $bad => $why) {
-            $desk->set('partnerTime', $bad)->call('savePartnerTime')->assertSee($why);
+            $desk->set('finishTime', $bad)->call('saveFinishTime')->assertSee($why);
         }
 
         $this->assertSame('running', $this->board('2027-02-20 08:26')->rows()->first()['status']);
-        $desk->set('partnerTime', '08:21:50')->call('savePartnerTime')->assertSee('บันทึกเวลาเข้าเส้นชัยของทีมเป็น 08:21:50')->assertSee('ทีมเข้าเส้นชัย 08:21:50 น. (เจ้าหน้าที่ใส่เอง)');
+        $desk->set('finishTime', '08:21:50')->call('saveFinishTime')->assertSee('บันทึกเวลาเข้าเส้นชัยเป็น 08:21:50')->assertSee('ทีมเข้าเส้นชัย 08:21:50 น. (เจ้าหน้าที่ใส่เอง)');
         $this->assertSame(3109000, $this->board('2027-02-20 08:26')->rows()->first()['total_ms']);
         $this->get(route('race.monitor', $this->race->slug))->assertDontSee('ทีมคู่เข้าเส้นชัยคนเดียว');
 
         // พิมพ์ผิดแก้ได้ ไม่ค้างสองรายการ
-        $desk->set('partnerTime', '08:21:35')->call('savePartnerTime');
+        $desk->set('finishTime', '08:21:35')->call('saveFinishTime');
         $this->assertSame(3094000, $this->board('2027-02-20 08:26')->rows()->first()['total_ms']);
         $this->assertSame(1, $this->race->passings()->where('event_id', 'like', 'staff:%')->count());
         $this->assertSame(2, $pair->auditLogs()->where('action', 'race.partner_finish')->count());
@@ -576,7 +723,7 @@ class RaceCardTest extends TestCase
         // เดี่ยวหรือทีมที่ไม่ได้รอ ใส่ไม่ได้ คนนอกหลังบ้านใส่ไม่ได้ และ Race server ใช้รหัส staff: ไม่ได้
         foreach ([$this->staff, $this->makeRacer()] as $by) {
             try {
-                app(RaceCardService::class)->recordPartnerFinish($pair, '08:21:40', $by);
+                app(RaceCardService::class)->recordFinish($pair, '08:21:40', $by);
                 $this->fail('ต้องไม่ผ่าน');
             } catch (RaceException) {
                 $this->addToAssertionCount(1);

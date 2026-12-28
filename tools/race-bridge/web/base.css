@@ -1,0 +1,117 @@
+/* พื้นฐานของหน้าในสนาม ใช้ฟอนต์ที่มีในเครื่อง เพราะไม่มีอินเทอร์เน็ตให้โหลด */
+*, ::before, ::after { box-sizing: border-box; }
+html { font-family: 'IBM Plex Sans Thai', 'Sukhumvit Set', 'Leelawadee UI', 'Noto Sans Thai', Thonburi, ui-sans-serif, system-ui, sans-serif; line-height: 1.5; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+body, h1, h2, h3, p, ol, ul, dl, dd { margin: 0; padding: 0; }
+h1, h2, h3 { font-size: inherit; font-weight: inherit; }
+ol, ul { list-style: none; }
+img, svg { display: block; }
+a { color: inherit; text-decoration: none; }
+button, input { font: inherit; color: inherit; letter-spacing: inherit; margin: 0; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; }
+[hidden] { display: none !important; }
+.ls, .desk-bib-number, .desk-input.is-number, .desk-chip { font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Thai', 'Sukhumvit Set', 'Leelawadee UI', 'Noto Sans Thai', Thonburi, ui-sans-serif, system-ui, sans-serif !important; }
+.scroll-quiet { scrollbar-width: none; }
+.scroll-quiet::-webkit-scrollbar { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.grow { min-width: 0; flex: 1; }
+.num { font-variant-numeric: tabular-nums; }
+.cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- จอผลสด ---- */
+.ls-wait { display: grid; min-height: 100vh; place-content: center; gap: 12px; padding: 24px; text-align: center; color: var(--m-muted); }
+.ls-wait h1 { font-size: 26px; font-weight: 700; color: #fff; }
+.ls-wait p { max-width: 34em; }
+
+/* ---- แถบหัวของโต๊ะและหน้าตรวจระบบ ---- */
+.top { background: #041c28; color: #fff; }
+.top > div { display: flex; min-height: 60px; max-width: 1152px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 auto; padding: 10px 16px; }
+.top img { height: 28px; }
+.top nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.page { max-width: 1152px; margin: 0 auto; padding: 24px 16px 64px; }
+.page h1 { font-size: clamp(25px, 4vw, 30px); font-weight: 700; line-height: 1.25; }
+.page h2 { font-size: 16px; font-weight: 600; }
+.lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; margin-top: 4px; font-size: 15px; color: #4e5c63; }
+.lead b { font-weight: 600; color: #1c2f3a; }
+.muted { color: #4e5c63; }
+.small { font-size: 14px; }
+.stack { display: grid; gap: 10px; }
+.stack:empty { display: none; }
+.stack:not(:empty) { margin-top: 16px; }
+.desk-notice { display: block; }
+.desk-notice .row { margin-top: 12px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+/* ---- โต๊ะลงทะเบียน ---- */
+.desk-grid { display: grid; gap: 24px; margin-top: 16px; }
+.desk-grid .desk-list { margin-top: 12px; }
+.desk-row .bib { width: 48px; flex-shrink: 0; font-size: 18px; font-weight: 700; }
+.desk-row .sub { font-size: 13px; color: #4e5c63; }
+.desk-row .has { flex-shrink: 0; font-size: 13px; color: #4e5c63; }
+.desk-row .has.is-full { font-weight: 600; color: #00516f; }
+.desk-empty { border: 2px dashed #d6dcde; border-radius: 22px; padding: 64px 32px; text-align: center; }
+.desk-empty b { font-size: 19px; }
+.desk-bib-body { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; padding: 16px 28px 24px; }
+.people { margin-top: 20px; border-block: 1px solid #d6dcde; }
+.people > li { padding: 20px 0; }
+.people > li + li { border-top: 1px solid #d6dcde; }
+.people form, .return form { display: flex; gap: 10px; margin-top: 16px; }
+.people .name { font-size: 17px; font-weight: 600; }
+.people .card-no { font-size: 28px; font-weight: 800; line-height: 1; text-align: end; }
+.link { min-height: 40px; font-size: 14px; font-weight: 500; color: #00516f; }
+.link:hover { text-decoration: underline; }
+.login { display: grid; max-width: 420px; gap: 14px; margin: 8vh auto 0; }
+.login label { display: grid; gap: 6px; font-size: 15px; font-weight: 500; }
+.desk-back { margin-bottom: 8px; }
+
+@media (min-width: 1024px) {
+    .desk-grid { grid-template-columns: 360px minmax(0, 1fr); gap: 32px; }
+    .desk-grid.return { grid-template-columns: minmax(0, 1fr) 360px; }
+    .desk-back { display: none; }
+}
+
+@media (max-width: 1023px) {
+    .desk-grid.has-entry > :first-child, .desk-empty { display: none; }
+}
+
+@media (max-width: 480px) {
+    .people form, .return form { flex-wrap: wrap; }
+    .people form .desk-btn, .return form .desk-btn { width: 100%; }
+}
+
+/* ---- ตรวจระบบ ---- */
+.check { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 24px; }
+.check .check { margin-top: 0; }
+.check h2 { margin-bottom: 8px; }
+.check .desk-list { max-height: none; }
+.check .desk-row:hover { background: none; }
+.state { display: inline-flex; flex-shrink: 0; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+.state svg { width: 18px; height: 18px; }
+.state.is-ok { color: #00516f; }
+.state.is-bad { color: #9b2c12; }
+.state.is-off { color: #4e5c63; font-weight: 500; }
+.reads { width: 100%; border-collapse: collapse; font-size: 15px; }
+.reads th { padding: 10px 14px; border-bottom: 1px solid #d6dcde; font-size: 13px; font-weight: 500; text-align: start; color: #4e5c63; }
+.reads td { padding: 11px 14px; border-top: 1px solid #e8eef1; }
+.reads tr.is-new { animation: fresh 2.4s ease-out; }
+.reads .state { font-size: 13.5px; }
+.scroll-x { overflow-x: auto; }
+@keyframes fresh { from { background: #fff0b8; } }
+.address { font-size: 17px; font-weight: 600; color: #00516f; word-break: break-all; }
+.address:hover { text-decoration: underline; }
+@media (min-width: 1024px) {
+    .check { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: 32px; }
+    .check .check { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+}
+@media (max-width: 1023px) { .check .check { order: -1; } }
+@media (max-width: 640px) {
+    .reads thead { display: none; }
+    .reads tbody, .reads td { display: block; }
+    .reads tr { display: grid; grid-template-columns: 5.2em 3em minmax(0, 1fr); align-items: baseline; gap: 2px 10px; padding: 11px 16px; border-top: 1px solid #e8eef1; }
+    .reads tr:first-child { border-top: 0; }
+    .reads td { padding: 0; border: 0; }
+    .reads td:nth-child(4) { grid-column: 1 / 3; grid-row: 2; font-size: 13.5px; color: #4e5c63; }
+    .reads td:nth-child(5) { display: none; }
+    .reads td:nth-child(6) { grid-column: 3; }
+}
+@media (prefers-reduced-motion: reduce) { .reads tr.is-new { animation: none; } }

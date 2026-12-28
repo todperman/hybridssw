@@ -59,7 +59,7 @@ class Cards extends Component
     public string $returning = '';
 
     /** เวลาที่คนที่สองของทีมคู่เข้าเส้นชัย ใส่เองเมื่อการ์ดอ่านไม่ติด */
-    public string $partnerTime = '';
+    public string $finishTime = '';
 
     /** @var array{tone: string, text: string}|null */
     public ?array $notice = null;
@@ -178,14 +178,14 @@ class Cards extends Component
             return;
         }
 
-        $this->reset('search', 'minor', 'changing', 'notice', 'partnerTime', 'confirm');
+        $this->reset('search', 'minor', 'changing', 'notice', 'finishTime', 'confirm');
         $this->selected = $entry->reference;
         $this->dispatch('focus-card');
     }
 
     public function clear(): void
     {
-        $this->reset('search', 'selected', 'minor', 'changing', 'notice', 'partnerTime', 'confirm');
+        $this->reset('search', 'selected', 'minor', 'changing', 'notice', 'finishTime', 'confirm');
         $this->dispatch('focus-search');
     }
 
@@ -302,14 +302,14 @@ class Cards extends Component
         $this->dispatch('focus-card');
     }
 
-    public function savePartnerTime(): void
+    public function saveFinishTime(bool $clear = false): void
     {
         $entry = $this->race()->entries()->where('status', RaceEntryStatus::Confirmed->value)->where('reference', $this->selected)->firstOrFail();
 
         try {
-            $at = app(RaceCardService::class)->recordPartnerFinish($entry, $this->partnerTime, Auth::user());
-            $this->partnerTime = '';
-            $this->notice = ['tone' => 'ok', 'text' => 'บันทึกเวลาเข้าเส้นชัยของทีมเป็น '.$at->format('H:i:s').' น. แล้ว'];
+            $at = app(RaceCardService::class)->recordFinish($entry, $clear ? '' : ($this->finishTime ?: '-'), Auth::user());
+            $this->finishTime = '';
+            $this->notice = ['tone' => 'ok', 'text' => $at ? 'บันทึกเวลาเข้าเส้นชัยเป็น '.$at->format('H:i:s').' น. แล้ว' : 'เอาเวลาที่ใส่เองออกแล้ว'];
         } catch (RaceException $e) {
             $this->notice = ['tone' => 'critical', 'text' => $e->getMessage()];
         }
@@ -424,9 +424,9 @@ class Cards extends Component
             'noBib' => $entries->filter(fn (RaceEntry $e) => blank($e->bib))->count(),
             'desk' => $desk,
             'stock' => $stock,
-            'partner' => $this->mode === 'give' && $entry && $entry->athletes->count() > 1
-                ? $board->rows()->first(fn (array $r) => $r['entry']->id === $entry->id)['partner'] ?? null
-                : null,
+            'board' => $board,
+            'run' => $run = $this->mode === 'give' && $entry ? $board->rows()->first(fn (array $r) => $r['entry']->id === $entry->id) : null,
+            'partner' => $run['partner'] ?? null,
             'handovers' => $this->mode === 'give' && $entry ? $board->handovers()->filter(fn (array $h) => $h['next']?->id === $entry->id)->values() : collect(),
             'nearby' => $desk && $entry ? $service->nearby($race, board: $board) : collect(),
             // คนที่เข้าเส้นชัยแล้วมาก่อน เรียงตามเวลาเข้า จะได้ตามเก็บการ์ดมาแจกต่อ

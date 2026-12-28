@@ -9,6 +9,7 @@
     $cards = $board->cards();
     $points = $board->readerPoints();
     $stalled = $board->stalledPairs();
+    $split = $board->splitPairs();
     $stock = \App\Support\RaceCardStock::build($race, $board);
     $handovers = $board->handovers();
     $nextWindow = $stock->next();
@@ -32,6 +33,12 @@
         $nextWindow && $nextWindow['short'] && $cards['given'] ? ['icon' => 'lucide-layers', 'title' => 'การ์ดไม่พอสำหรับ'.$nextWindow['title'].' ขาด '.$nextWindow['short'].' ใบ', 'text' => 'ต้องแจกอีก '.$nextWindow['waiting'].' ใบ พร้อมแจก '.$stock->count('ready').' ใบ เข้าเส้นชัยแล้วรอคืน '.$stock->count('collect').' ใบ', 'url' => route('race.cards', ['slug' => $race->slug, 'mode' => 'stock']), 'link' => 'ดูการ์ดทั้งหมด'] : null,
         $stalled->isNotEmpty() ? ['icon' => 'lucide-user-round-search', 'title' => 'ทีมคู่เข้าเส้นชัยคนเดียว '.$stalled->count().' ทีม', 'text' => 'เวลาทีมหยุดเมื่อคนที่สองเข้า ถ้าเข้าแล้วแต่การ์ดอ่านไม่ติด เปิดทีมนั้นแล้วใส่เวลาเอง',
             'links' => $stalled->take(12)->map(fn ($r) => ['BIB '.($r['entry']->bibLabel() ?? '–').' รอ '.(int) $r['partner']['at']->diffInMinutes($board->now).' นาที', $deskUrl($r['entry'])])->all()] : null,
+        $board->stuckAtTheEnd()->isNotEmpty() ? ['icon' => 'lucide-flag', 'title' => 'น่าจะเข้าเส้นชัยแล้วแต่นับรอบไม่ครบ '.$board->stuckAtTheEnd()->count().' ใบ', 'text' => 'อยู่ช่วงสุดท้ายและไม่เห็นการ์ดเกิน '.intdiv($board::FINAL_WAIT_SECONDS, 60).' นาที ถ้าเข้าเส้นชัยแล้ว เปิดใบนั้นแล้วใส่เวลาเอง',
+            'links' => $board->stuckAtTheEnd()->take(12)->map(fn ($r) => ['BIB '.($r['entry']->bibLabel() ?? '–').' '.$board->progressLabel($r).' '.$r['last_at']->format('H:i:s'), $deskUrl($r['entry'])])->all()] : null,
+        $split->isNotEmpty() ? ['icon' => 'lucide-users-round', 'title' => 'ทีมคู่ที่เห็นการ์ดไม่ครบสองใบ '.$split->count().' ทีม', 'text' => 'ยังไม่นับว่าผ่านจุดจนกว่าจะเห็นทั้งคู่ห่างกันไม่เกิน '.$race->pair_gap_seconds.' วินาที ตรวจว่าคู่ตามมาหรือการ์ดใบไหนอ่านไม่ติด พอทั้งคู่ผ่านจุดถัดไป เวลาที่ขาดจะเติมให้เอง',
+            'links' => $split->take(12)->map(fn ($r) => ['BIB '.($r['entry']->bibLabel() ?? '–').' '.$board->progressLabel($r).' '.(int) $r['waiting']['at']->diffInMinutes($board->now).' นาที', $deskUrl($r['entry'])])->all()] : null,
+        $board->shortRuns()->isNotEmpty() ? ['icon' => 'lucide-rotate-cw', 'title' => 'นับรอบวิ่งได้ไม่ครบ '.$board->shortRuns()->count().' ใบ', 'text' => 'เข้าสถานีทั้งที่นับรอบได้ไม่ถึง '.$race->runLaps().' รอบ อาจวิ่งไม่ครบหรือการ์ดอ่านพลาด ให้กรรมการตรวจ เวลายังนับต่อตามปกติ',
+            'links' => $board->shortRuns()->take(12)->map(fn ($s) => ['BIB '.($s['row']['entry']->bibLabel() ?? '–').' '.$s['label'], $deskUrl($s['row']['entry'])])->all()] : null,
         $cards['same_number']->isNotEmpty() ? ['icon' => 'lucide-copy', 'title' => 'ทีมคู่ที่การ์ดสองใบเลขเดียวกัน '.$cards['same_number']->count().' ทีม', 'text' => 'ระบบแยกไม่ออกว่าใครเข้าเส้นชัย จะหยุดเวลาที่คนแรก เปลี่ยนเป็นคนละเลขก่อนออกตัว',
             'links' => $cards['same_number']->take(12)->map(fn ($e) => ['BIB '.($e->bibLabel() ?? '–'), $deskUrl($e)])->all()] : null,
         $timing['unknown_minors'] ? ['icon' => 'lucide-id-card', 'title' => 'การ์ดที่ไม่อยู่ในทะเบียน '.count($timing['unknown_minors']).' ใบ', 'text' => 'Minor '.$list($timing['unknown_minors']).' ถูกอ่านแล้วแต่ยังไม่รู้ว่าเป็นของใคร ลงทะเบียนแล้วเวลาที่ผ่านมาจะขึ้นให้เอง', 'url' => route('race.cards', $race->slug), 'link' => 'ลงทะเบียนการ์ด'] : null,

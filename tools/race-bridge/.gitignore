@@ -1,5 +1,9 @@
 bridge.ini
 queue.sqlite*
+field.sqlite*
+photos/
 tags.json
 tags.tmp
+bridge.lock
 __pycache__/
+dist/

@@ -11,7 +11,7 @@
     $total = array_sum($counts);
 @endphp
 
-<div wire:poll.5s x-data="liveScreen" @keydown.window="key($event)" @mousemove.window.throttle.200ms="wake()" @class(['ls', 'is-team' => $team])>
+<div wire:poll.5s data-race-now="{{ $board->now->getTimestampMs() }}" x-data="liveScreen" @keydown.window="key($event)" @mousemove.window.throttle.200ms="wake()" @class(['ls', 'is-team' => $team])>
     <header class="ls-head">
         <a href="{{ $race->url() }}" class="ls-brand">
             <img src="{{ asset('img/brand-light.png') }}" alt="Hybrid SSW">
@@ -150,7 +150,7 @@
                 <article wire:key="r-{{ $e->id }}" class="ls-tile">
                     @include('livewire.race.partials.screen-media', ['entry' => $e])
                     <p class="ls-name">{{ $e->screenName() }}</p>
-                    <p class="ls-people">@if ($r['bib'])<b>BIB {{ $e->bibLabel() }}</b>@endif {{ $r['status'] !== 'not_started' ? $board->progressLabel($r) : $e->screenPeople() }}</p>
+                    <p class="ls-people">@if ($r['bib'])<b>BIB {{ $e->bibLabel() }}</b>@endif {{ $r['status'] !== 'not_started' || $r['waiting'] ? $board->progressLabel($r) : $e->screenPeople() }}</p>
                 </article>
             @empty
                 <p class="ls-empty">ยังไม่มีผู้แข่งที่ชำระแล้วในประเภทนี้</p>

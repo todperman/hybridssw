@@ -22,6 +22,15 @@ final class RaceCourse
     /** ประตูเดียวใช้ทั้งออกตัวและเส้นชัย: ก่อนเข้าสถานีแรกคือออกตัว หลังออกสถานีสุดท้ายคือเส้นชัย */
     public const SHARED = 'START-FINISH';
 
+    /** ประตูที่ใช้ร่วมกันทุกสถานี ระบบรู้ว่าเป็นรอบหรือสถานีไหนจากลำดับที่ผ่าน (RaceLaps) */
+    public const LAP = 'LAP';
+
+    public const ZONE_IN = 'STATION-IN';
+
+    public const ZONE_OUT = 'STATION-OUT';
+
+    public const ZONE = [self::LAP, self::ZONE_IN, self::ZONE_OUT];
+
     /** เครื่องอ่านที่โต๊ะลงทะเบียนการ์ด ไม่ใช่จุดจับเวลา */
     public const DESK = 'DESK';
 
@@ -65,7 +74,12 @@ final class RaceCourse
                 self::START => 'ออกตัวอย่างเดียว',
                 self::FINISH => 'เส้นชัยอย่างเดียว',
             ],
-            'สถานี' => $stations,
+            'ประตูที่ใช้ร่วมทุกสถานี' => [
+                self::LAP => 'จุดนับรอบวิ่ง',
+                self::ZONE_IN => 'ทางเข้าสถานี (ทุกสถานี)',
+                self::ZONE_OUT => 'ทางออกสถานี (ทุกสถานี)',
+            ],
+            'เฉพาะสถานี' => $stations,
             'อื่น ๆ' => [self::DESK => 'โต๊ะลงทะเบียนการ์ด (ไม่จับเวลา)'],
         ];
     }

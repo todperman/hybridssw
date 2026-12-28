@@ -13,8 +13,10 @@ use App\Models\RaceEntry;
 use App\Models\RacePassing;
 use App\Models\User;
 use App\Support\RaceCourse;
+use App\Support\RaceFieldDesk;
 use App\Support\RaceLiveBoard;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +29,9 @@ use Illuminate\Support\Facades\DB;
  * การ์ดใช้วน: ลงให้คนใหม่ได้ทันทีเมื่อคนเดิมแข่งจบแล้ว ระบบรับคืนให้เอง ถ้ายังไม่จบต้องให้เจ้าหน้าที่ยืนยันก่อน
  * (RaceCardConfirmation) เพราะพิมพ์เลขผิดหนึ่งครั้งจะตัดเวลาของคนที่กำลังวิ่งอยู่
  * ทุกการเปลี่ยนล็อกแถวของงานก่อน สองโต๊ะลงการ์ดใบเดียวกันพร้อมกันไม่ได้
+ *
+ * ลงทะเบียนและรับคืนทำได้จากสองที่: เจ้าหน้าที่บนเว็บ (User) และเครื่องในสนาม (RaceFieldDesk ผ่าน RaceCardFieldSync)
+ * ใช้กติกาเดียวกัน ต่างกันที่ของสนามใช้เวลาที่ทำจริง และแพ้การแก้บนเว็บที่ใหม่กว่า
  */
 class RaceCardService
 {
@@ -43,7 +48,7 @@ class RaceCardService
      *
      * @throws RaceCardConfirmation คนเดิมยังแข่งไม่จบ หรือเลขไม่อยู่ในชุดการ์ดของงาน
      */
-    public function register(RaceAthlete $athlete, int $minor, User $by, bool $confirmed = false): RaceCard
+    public function register(RaceAthlete $athlete, int $minor, User|RaceFieldDesk $by, bool $confirmed = false): RaceCard
     {
         $this->authorize($by);
 
@@ -65,6 +70,7 @@ class RaceCardService
                 return $current;
             }
 
+            $this->refuseIfOlder($race, $minor, $athlete, $by);
             $pool = $race->cardNumberList();
 
             if (! $confirmed && $pool !== [] && ! in_array($minor, $pool, true)) {
@@ -88,7 +94,7 @@ class RaceCardService
 
             foreach ($others as $other) {
                 $this->close($other, RaceCard::RETURNED, $by);
-                AuditLog::record('race_card.released', $other->entry, ['card' => $minor], ['card' => $minor, 'reason' => RaceCard::RETURNED, 'athlete' => $other->athlete->fullName(), 'passed_to' => $athlete->fullName()], null, $by);
+                AuditLog::record('race_card.released', $other->entry, ['card' => $minor], ['card' => $minor, 'reason' => RaceCard::RETURNED, 'athlete' => $other->athlete->fullName(), 'passed_to' => $athlete->fullName()], self::note($by), self::user($by));
             }
 
             // ใบที่คนนี้เพิ่งคืนไปและยังไม่มีใครใช้ต่อ: ถือต่อเนื่อง เวลาระหว่างนั้นไม่หาย
@@ -107,8 +113,8 @@ class RaceCardService
                 'race_entry_id' => $entry->id,
                 'race_athlete_id' => $athlete->id,
                 'minor' => $minor,
-                'registered_by_user_id' => $by->id,
-                'registered_at' => now(),
+                'registered_by_user_id' => self::user($by)?->id,
+                'registered_at' => self::at($by),
                 'verified_at' => $seen ? now() : null,
             ]);
 
@@ -116,27 +122,28 @@ class RaceCardService
                 $entry->update(['bib' => $this->nextBib($race, $minor)]);
             }
 
-            AuditLog::record('race_card.registered', $entry, $current ? ['card' => $current->minor] : null, ['card' => $minor, 'athlete' => $athlete->fullName(), 'bib' => $entry->bib], null, $by);
+            AuditLog::record('race_card.registered', $entry, $current ? ['card' => $current->minor] : null, ['card' => $minor, 'athlete' => $athlete->fullName(), 'bib' => $entry->bib], self::note($by), self::user($by));
 
             return $card;
         });
     }
 
     /** ปิดการ์ดที่ถืออยู่: คืนแล้ว หรือลงผิดคน (เวลาที่อ่านไว้ไม่นับเป็นของคนนี้) */
-    public function release(RaceCard $card, User $by, string $reason = RaceCard::RETURNED): void
+    public function release(RaceCard $card, User|RaceFieldDesk $by, string $reason = RaceCard::RETURNED): void
     {
         $this->authorize($by);
 
         DB::transaction(function () use ($card, $by, $reason) {
-            Race::whereKey($card->race_id)->lockForUpdate()->firstOrFail();
+            $race = Race::whereKey($card->race_id)->lockForUpdate()->firstOrFail();
             $card->refresh();
 
             if ($card->released_at) {
                 return;
             }
 
+            $this->refuseIfOlder($race, $card->minor, null, $by);
             $this->close($card, $reason, $by);
-            AuditLog::record('race_card.released', $card->entry, ['card' => $card->minor], ['card' => $card->minor, 'reason' => $reason, 'athlete' => $card->athlete->fullName()], null, $by);
+            AuditLog::record('race_card.released', $card->entry, ['card' => $card->minor], ['card' => $card->minor, 'reason' => $reason, 'athlete' => $card->athlete->fullName()], self::note($by), self::user($by));
         });
     }
 
@@ -145,7 +152,7 @@ class RaceCardService
      *
      * @throws RaceCardConfirmation คนที่ถืออยู่ยังแข่งไม่จบ (พิมพ์เลขผิด หรือออกจากการแข่งขัน)
      */
-    public function returnByMinor(Race $race, int $minor, User $by, bool $confirmed = false): RaceCard
+    public function returnByMinor(Race $race, int $minor, User|RaceFieldDesk $by, bool $confirmed = false): RaceCard
     {
         $this->authorize($by);
 
@@ -242,41 +249,65 @@ class RaceCardService
     }
 
     /**
-     * ใส่เวลาที่คนที่สองของทีมคู่เข้าเส้นชัย เมื่อเครื่องอ่านไม่เห็นการ์ดใบที่สอง (หลุด แบตหมด)
-     * ใส่ใหม่ทับของเดิมได้ และถ้าเครื่องอ่านส่งเวลาจริงตามมาทีหลัง เวลาจริงใช้แทนเอง
+     * ใส่เวลาเข้าเส้นชัยเองเมื่อการ์ดอ่านไม่ติด: คนที่สองของทีมคู่ หรือใบที่นับรอบสุดท้ายไม่ครบ
+     * ใส่ใหม่ทับของเดิมได้ เวลาว่าง = เอาเวลาที่ใส่เองออก
+     * เครื่องอ่านส่งเวลาจริงที่มาก่อนตามมาทีหลัง หรือเห็นคนที่สองของทีมคู่ ใช้เวลาจริงแทนเอง
      */
-    public function recordPartnerFinish(RaceEntry $entry, string $time, User $by): CarbonImmutable
+    public function recordFinish(RaceEntry $entry, string $time, User $by): ?CarbonImmutable
     {
         $this->authorize($by);
+        $time = trim($time);
 
-        if (! preg_match('/^([01]?\d|2[0-3]):[0-5]\d:[0-5]\d$/', trim($time))) {
+        if ($time !== '' && ! preg_match('/^([01]?\d|2[0-3]):[0-5]\d:[0-5]\d$/', $time)) {
             throw new RaceException('ใส่เวลาเป็น ชั่วโมง:นาที:วินาที เช่น 10:42:05');
         }
 
         return DB::transaction(function () use ($entry, $time, $by) {
             $race = Race::whereKey($entry->race_id)->lockForUpdate()->firstOrFail();
+            $event = RacePassing::STAFF_FINISH.$entry->id;
+            $old = $race->passings()->where('event_id', $event)->first();
+
+            if ($time === '') {
+                if (! $old) {
+                    throw new RaceException('ใบนี้ไม่มีเวลาที่ใส่เอง');
+                }
+
+                $old->delete();
+                AuditLog::record('race.partner_finish', $entry, ['time' => $old->passed_at->format('H:i:s')], ['time' => null, 'bib' => $entry->bib], null, $by);
+
+                return null;
+            }
+
             $row = $this->board($race)->rows()->first(fn (array $r) => $r['entry']->id === $entry->id);
             $first = $row['partner']['at'] ?? null;
 
-            if (! $first) {
-                throw new RaceException('ใบนี้ไม่ได้รอเวลาของคนที่สอง');
+            if (! $first && (! $row || ! $row['start_at'] || $row['official'])) {
+                throw new RaceException('ใบนี้ยังไม่ออกตัวหรือมีผลทางการแล้ว ใส่เวลาเข้าเส้นชัยไม่ได้');
             }
 
-            $at = $first->setTimeFromTimeString(trim($time));
+            // เห็นในสนามล่าสุดเมื่อไร ไม่นับเส้นชัยที่กำลังจะแก้
+            $seen = $first ?? ($row['status'] === 'finished' ? $row['start_at'] : $row['last_at']);
+            $at = $seen->setTimeFromTimeString($time);
 
-            if ($at->lt($first->startOfSecond())) {
-                throw new RaceException('คนแรกเข้าเส้นชัย '.$first->format('H:i:s').' น. เวลาของคนที่สองต้องไม่ก่อนหน้านั้น');
+            if ($at->lt($seen->startOfSecond())) {
+                throw new RaceException(match (true) {
+                    $first !== null => 'คนแรกเข้าเส้นชัย '.$first->format('H:i:s').' น. เวลาของคนที่สองต้องไม่ก่อนหน้านั้น',
+                    $row['status'] === 'finished' => 'ใบนี้ออกตัว '.$seen->format('H:i:s').' น. เวลาเข้าเส้นชัยต้องไม่ก่อนหน้านั้น',
+                    default => 'เครื่องอ่านเห็นในสนามล่าสุด '.$seen->format('H:i:s').' น. เวลาเข้าเส้นชัยต้องไม่ก่อนหน้านั้น',
+                });
             }
 
             if ($at->isFuture()) {
                 throw new RaceException('เวลานี้ยังมาไม่ถึง ตรวจอีกครั้ง');
             }
 
-            $event = RacePassing::STAFF_FINISH.$entry->id;
-            $old = $race->passings()->where('event_id', $event)->first();
+            if (! $first && $row['status'] === 'finished' && ! $row['typed'] && $at->gte($row['last_at'])) {
+                throw new RaceException('เครื่องอ่านเห็นเข้าเส้นชัย '.$row['last_at']->format('H:i:s').' น. แล้ว แก้ได้เฉพาะเป็นเวลาที่ก่อนหน้านั้น');
+            }
+
             $old?->delete();
             $race->passings()->create(['event_id' => $event, 'checkpoint' => RaceCourse::FINISH, 'passed_at' => $at, 'created_at' => now()]);
-            AuditLog::record('race.partner_finish', $entry, $old ? ['time' => $old->passed_at->format('H:i:s')] : null, ['time' => $at->format('H:i:s'), 'first' => $first->format('H:i:s'), 'bib' => $entry->bib], null, $by);
+            AuditLog::record('race.partner_finish', $entry, $old ? ['time' => $old->passed_at->format('H:i:s')] : null, ['time' => $at->format('H:i:s'), 'seen' => $seen->format('H:i:s'), 'bib' => $entry->bib], null, $by);
 
             return $at;
         });
@@ -344,17 +375,51 @@ class RaceCardService
         return $card->athlete->fullName().($card->entry->bib ? ' (BIB '.$card->entry->bibLabel().')' : '');
     }
 
-    private function open(RaceCard $card, User $by): RaceCard
+    private function open(RaceCard $card, User|RaceFieldDesk $by): RaceCard
     {
         $card->update(['released_at' => null, 'release_reason' => null, 'released_by_user_id' => null]);
-        AuditLog::record('race_card.reopened', $card->entry, null, ['card' => $card->minor, 'athlete' => $card->athlete->fullName()], null, $by);
+        AuditLog::record('race_card.reopened', $card->entry, null, ['card' => $card->minor, 'athlete' => $card->athlete->fullName()], self::note($by), self::user($by));
 
         return $card;
     }
 
-    private function close(RaceCard $card, string $reason, User $by): void
+    private function close(RaceCard $card, string $reason, User|RaceFieldDesk $by): void
     {
-        $card->update(['released_at' => now(), 'release_reason' => $reason, 'released_by_user_id' => $by->id]);
+        $card->update(['released_at' => self::at($by), 'release_reason' => $reason, 'released_by_user_id' => self::user($by)?->id]);
+    }
+
+    /** รายการที่ค้างส่งจากสนาม: ถ้าการ์ดใบนี้หรือผู้แข่งคนนี้ถูกแก้หลังจากนั้น ของที่ใหม่กว่าชนะ */
+    private function refuseIfOlder(Race $race, int $minor, ?RaceAthlete $athlete, User|RaceFieldDesk $by): void
+    {
+        if (! $by instanceof RaceFieldDesk) {
+            return;
+        }
+
+        $newer = $race->cards()
+            ->where(fn ($q) => $q->where('minor', $minor)->when($athlete, fn ($q) => $q->orWhere('race_athlete_id', $athlete->id)))
+            ->where(fn ($q) => $q->where('registered_at', '>', $by->at)->orWhere('released_at', '>', $by->at))
+            ->with('athlete')->latest('id')->first();
+
+        if ($newer) {
+            $at = collect([$newer->registered_at, $newer->released_at])->filter()->max();
+
+            throw new RaceException('รายการนี้ทำไว้ '.$by->at->format('H:i:s').' น. แต่การ์ด '.$newer->minor.' ของ '.$newer->athlete->fullName().' ถูกแก้ใหม่กว่าเมื่อ '.$at->format('H:i:s').' น. ใช้ของที่ใหม่กว่า');
+        }
+    }
+
+    private static function user(User|RaceFieldDesk $by): ?User
+    {
+        return $by instanceof User ? $by : null;
+    }
+
+    private static function at(User|RaceFieldDesk $by): CarbonInterface
+    {
+        return $by instanceof RaceFieldDesk ? $by->at : now();
+    }
+
+    private static function note(User|RaceFieldDesk $by): ?string
+    {
+        return $by instanceof RaceFieldDesk ? $by->note() : null;
     }
 
     /** แผนผังของสนามตั้ง Minor = BIB จึงใช้เลขการ์ดเป็น BIB ก่อนถ้าว่างและไม่เกิน 3 หลัก ไม่อย่างนั้นใช้เลขถัดไปที่ว่าง */
@@ -382,8 +447,13 @@ class RaceCardService
             ->mapWithKeys(fn (string $bib) => ['#'.RaceEntry::bibKey($bib) => true])->all();
     }
 
-    private function authorize(User $by): void
+    private function authorize(User|RaceFieldDesk $by): void
     {
+        // เครื่องในสนามผ่านโทเคนของงานมาแล้ว (race.timing)
+        if ($by instanceof RaceFieldDesk) {
+            return;
+        }
+
         if (! $by->is_active || ! $by->isBackOfficeStaff()) {
             throw new RaceException('ลงทะเบียนการ์ดได้เฉพาะเจ้าหน้าที่หลังบ้าน');
         }

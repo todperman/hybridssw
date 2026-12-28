@@ -237,6 +237,12 @@ class Race extends Model
         return $this->hasMany(RaceCard::class);
     }
 
+    /** รายการการ์ดที่ส่งมาจากเครื่องในสนาม */
+    public function cardOperations(): HasMany
+    {
+        return $this->hasMany(RaceCardOperation::class);
+    }
+
     public function cardSightings(): HasMany
     {
         return $this->hasMany(RaceCardSighting::class);
@@ -264,6 +270,24 @@ class Race extends Model
         }
 
         return $this->timing_from_at?->gt($raceDay) ? $this->timing_from_at : $raceDay;
+    }
+
+    /** ทีมคู่ผ่านจุดพร้อมกันเมื่อเห็นการ์ดสองใบห่างกันไม่เกินเท่านี้ (มิลลิวินาที) */
+    /** วิ่งกี่รอบก่อนเข้าแต่ละสถานี ใช้เมื่อมีจุดนับรอบวิ่ง */
+    public function runLaps(): int
+    {
+        return max(1, (int) ($this->run_laps ?? 5));
+    }
+
+    /** วิ่งกี่รอบหลังสถานีสุดท้ายจึงจบ 0 = จบเมื่อออกจากสถานีสุดท้าย */
+    public function finishLaps(): int
+    {
+        return (int) ($this->finish_laps ?? 5);
+    }
+
+    public function pairGapMs(): int
+    {
+        return 1000 * (int) ($this->pair_gap_seconds ?? 60);
     }
 
     /** ก่อนวันแข่งและทีมงานเปิดซ้อมไว้ */

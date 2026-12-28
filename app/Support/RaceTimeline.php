@@ -21,7 +21,10 @@ use Illuminate\Support\Facades\DB;
  * 3. ออกตัว = ครั้งสุดท้ายที่ประตูออกตัวก่อนผ่านจุดอื่น จุดอื่นใช้ครั้งแรกหลังออกตัว
  *    ประตูร่วมนับเป็นเส้นชัยเมื่อผ่านจุดสุดท้ายที่มีเครื่องอ่านแล้วเท่านั้น
  *    เครื่องอ่านเส้นชัยที่เห็นการ์ดก่อนเข้าสถานีแรก (โต๊ะแจกการ์ดอยู่ใกล้เส้นชัย) ไม่นับ
- * 4. ทีมคู่หยุดเวลาเมื่อคนที่สองเข้าเส้นชัย (เจ้าของงานเลือก 25 ธ.ค. 2569) จุดอื่นใช้คนแรกที่ผ่าน
+ *    สนามที่ใช้ประตูร่วมทุกสถานี (จุดนับรอบ ทางเข้า ทางออก) RaceLaps แปลงเป็นรอบและสถานีของแต่ละคนก่อน แล้วจึงใช้กติกาเดียวกัน
+ * 4. ทีมคู่หยุดเวลาเมื่อคนที่สองเข้าเส้นชัย (เจ้าของงานเลือก 25 ธ.ค. 2569)
+ *    จุดอื่นรวมถึงออกตัว นับเมื่อเห็นการ์ดทั้งสองใบห่างกันไม่เกิน pair_gap_seconds ใช้เวลาของใบหลัง (28 ธ.ค. 2569)
+ *    เห็นใบเดียวหรือห่างกว่านั้น = waiting ยังไม่นับ พอทีมผ่านจุดถัดไปครบสองคนแล้วจึงเติมจุดที่ขาดจากเวลาที่มี
  *    แยกคนได้เมื่อสองคนถือการ์ดคนละ Minor เท่านั้น การ์ดคนที่สองอ่านไม่ติดให้เจ้าหน้าที่ใส่เวลาเองได้
  * 5. การ์ดที่ถูกอ่านในสนามต่อ หลังเจ้าของเข้าเส้นชัยหรือคืนแล้ว = น่าจะแจกให้คนใหม่ก่อนลงทะเบียน (handovers)
  *    เก็บเวลาที่ผ่านจุดออกตัวไว้ให้เจ้าหน้าที่เลือก ระบบไม่เดาว่าครั้งไหนคือออกตัวจริง
@@ -36,12 +39,18 @@ final class RaceTimeline
     /** ผ่านจุดในสนามตั้งแต่กี่จุดขึ้นไปจึงถือว่ามีคนใส่วิ่งอยู่ (จุดเดียวอาจเป็นคนถือการ์ดเดินผ่าน) */
     private const WORN_POINTS = 2;
 
+    private const WORN_LAPS = 3;
+
     /**
      * entries: เวลาเป็น epoch มิลลิวินาที
      * - finishes = การ์ดแต่ละใบของทีมเข้าเส้นชัยเมื่อไร (คีย์ว่าง = ส่งมาเป็น BIB ของทีม)
      * - partner = เครื่องอ่านเห็นคนแรกเข้าเส้นชัย (at) แต่ยังไม่เห็นคนที่เหลือ
+     * - waiting = จุดไกลสุดที่ยังเห็นทีมคู่ไม่ครบ athletes = คนที่ยังไม่เห็น (ว่าง = เห็นทั้งคู่แต่ห่างกันเกินกำหนด)
      *
-     * @param  array<int, array{start: ?int, times: array<string, int>, finishes: array<int|string, int>, partner: ?array{at: int, athletes: list<int>, manual: ?int}}>  $entries
+     * - typed = เวลาเข้าเส้นชัยมาจากที่เจ้าหน้าที่ใส่ ไม่ใช่เครื่องอ่าน
+     * - lap = รอบวิ่งล่าสุดหลังผ่านจุดสุดท้าย short = ช่วงวิ่งที่เข้าสถานีทั้งที่นับรอบได้ไม่ครบ [ช่วงที่ => รอบที่นับได้]
+     *
+     * @param  array<int, array{start: ?int, times: array<string, int>, finishes: array<int|string, int>, partner: ?array{at: int, athletes: list<int>, manual: ?int}, waiting: ?array{code: string, at: int, athletes: list<int>}, typed: bool, lap: ?array{leg: int, lap: int, of: int, at: int}, short: array<int, int>}>  $entries
      * @param  list<string>  $timed  จุดที่จับเวลาจริง (ว่าง = ยังไม่รู้ ใช้ทุกจุด)
      * @param  list<string>  $unknownBibs
      * @param  list<int>  $unknownMinors
@@ -69,7 +78,7 @@ final class RaceTimeline
         ksort($readers);
 
         $version = md5(json_encode([
-            $bibs, $entries->modelKeys(), $readers, $from, array_keys($order),
+            $bibs, $entries->modelKeys(), $readers, $from, array_keys($order), $race->pairGapMs(), $race->runLaps(), $race->finishLaps(),
             DB::table('race_passings')->where('race_id', $race->id)->max('id'),
             DB::table('race_cards')->where('race_id', $race->id)
                 ->selectRaw("count(*) c, bit_xor(crc32(concat_ws('|', id, minor, registered_at, ifnull(counts_from_at, '-'), ifnull(released_at, '-'), ifnull(release_reason, '-')))) h")->first(),
@@ -118,7 +127,7 @@ final class RaceTimeline
 
             if ($code === null) {
                 $unmapped[$p->reader ?? '?'] = true;
-            } elseif ($code !== RaceCourse::SHARED && isset($order[$code])) {
+            } elseif ($code !== RaceCourse::SHARED && (isset($order[$code]) || in_array($code, RaceCourse::ZONE, true))) {
                 $seen[$code] = true;
             }
 
@@ -128,7 +137,7 @@ final class RaceTimeline
             $bib = $p->bib ?? ($p->minor !== null && ! $usesCards ? (string) $p->minor : null);
             $entry ??= $bib !== null ? ($bibs['#'.RaceEntry::bibKey($bib)] ?? null) : null;
 
-            $onCourse = $code !== null && ($code === RaceCourse::SHARED || isset($order[$code]));
+            $onCourse = $code !== null && ($code === RaceCourse::SHARED || isset($order[$code]) || in_array($code, RaceCourse::ZONE, true));
 
             if ($entry === null) {
                 if ($bib !== null) {
@@ -148,10 +157,22 @@ final class RaceTimeline
         }
 
         // จุดที่จับเวลาจริง: เครื่องอ่านที่จับคู่แล้ว รวมกับรหัสจุดที่ Race server ส่งมาเอง
-        $timed = array_keys(array_intersect_key($order, array_flip(array_values($readers)) + $seen));
+        $gates = array_flip(array_values($readers)) + $seen;
+        $counting = isset($gates[RaceCourse::LAP]);
+        $zoned = $counting || isset($gates[RaceCourse::ZONE_IN]) || isset($gates[RaceCourse::ZONE_OUT]);
+        $timed = array_filter(array_keys($order), fn (string $code) => isset($gates[$code])
+            || (isset($gates[RaceCourse::ZONE_IN]) && str_ends_with($code, '-IN')) || (isset($gates[RaceCourse::ZONE_OUT]) && str_ends_with($code, '-OUT')));
         $timed = array_values(array_diff($timed, [RaceCourse::START, RaceCourse::FINISH]));
+        [$stations, $laps, $final, $gap] = [count($race->stationList()), $race->runLaps(), $race->finishLaps(), $race->pairGapMs()];
+        $places = $counting ? RaceLaps::order($order, $stations, $laps, $final) : $order;
 
-        $entries = collect($events)->map(fn (array $e, int $id) => self::fold($e, $timed, $teams[$id] ?? [], $manual[$id] ?? null))->all();
+        $entries = collect($events)->map(function (array $e, int $id) use ($teams, $manual, $timed, $zoned, $counting, $places, $stations, $laps, $final, $gap) {
+            $cards = $teams[$id] ?? [];
+            [$e, $short] = $zoned ? RaceLaps::place($e, fn (?int $minor, int $at) => self::who($cards, $minor, $at), $stations, $laps, $final, $counting, $gap) : [$e, []];
+            $run = self::fold($e, $timed, $cards, $manual[$id] ?? null, $places, $gap);
+
+            return self::laps($run, $places, $stations, $laps, $final) + ['short' => $short];
+        })->all();
 
         // การ์ดที่ยังไม่คืนแต่เจ้าของเข้าเส้นชัยแล้ว อ่านได้อีกก็ไม่ใช่เวลาของเจ้าของเดิม
         foreach ($events as $id => $list) {
@@ -169,7 +190,7 @@ final class RaceTimeline
             'unknownBibs' => array_map('strval', array_keys($unknownBibs)),
             'unknownMinors' => array_map('intval', array_keys($unknownMinors)),
             'unmappedReaders' => array_map('strval', array_keys($unmapped)),
-            'handovers' => self::handovers($loose, $rows, $entries),
+            'handovers' => self::handovers($loose, $rows, $entries, $counting),
         ];
     }
 
@@ -180,9 +201,10 @@ final class RaceTimeline
      * @param  array<int, array<int, list<array{0: int, 1: string}>>>  $loose  [Minor][ลำดับเจ้าของคนก่อน]
      * @param  array<int, Collection<int, RaceCard>>  $rows
      * @param  array<int, array<string, mixed>>  $entries
+     * @param  bool  $counting  มีจุดนับรอบ: คนที่แข่งจบเดินผ่านประตูได้หลายจุด จึงดูจากจำนวนรอบที่วิ่งแทน
      * @return list<array{minor: int, previous: int, next: ?int, card: ?int, starts: list<int>, at: int}>
      */
-    private static function handovers(array $loose, array $rows, array $entries): array
+    private static function handovers(array $loose, array $rows, array $entries, bool $counting): array
     {
         $found = [];
         $gate = [RaceCourse::START => true, RaceCourse::SHARED => true];
@@ -200,13 +222,22 @@ final class RaceTimeline
                 $last = $entries[$previous->race_entry_id]['finishes'][$minor] ?? 0;
                 $lingering = $last > 0;
                 $starts = $points = [];
+                $lap = 0;
 
                 foreach ($reads as [$at, $code]) {
                     if (! isset($gate[$code])) {
-                        if ($code !== RaceCourse::FINISH) {
+                        if ($code === RaceCourse::LAP) {
+                            $starts === [] || $at - $lap < RaceLaps::SAME_PASS_MS ?: $points["L{$at}"] = true;
+                            $lap = $at;
+                        } elseif ($code !== RaceCourse::FINISH && ! $counting) {
                             $points[$code] = true;
                         }
 
+                        continue;
+                    }
+
+                    // วิ่งผ่านจุดออกตัวระหว่างรอบ
+                    if ($counting && $points !== []) {
                         continue;
                     }
 
@@ -223,7 +254,7 @@ final class RaceTimeline
                 $run = $next ? ($entries[$next->race_entry_id] ?? null) : null;
                 $noStart = $run !== null && $run['start'] === null && $run['times'] !== [] && $starts !== [];
 
-                if (count($points) >= self::WORN_POINTS || $noStart) {
+                if (count($points) >= ($counting ? self::WORN_LAPS : self::WORN_POINTS) || $noStart) {
                     $found[] = [
                         'minor' => (int) $minor,
                         'previous' => $previous->race_entry_id,
@@ -292,20 +323,73 @@ final class RaceTimeline
     }
 
     /**
+     * การ์ดใบนี้เป็นของใครในทีม ณ เวลานั้น null = ไม่ต้องรอคู่ (เดี่ยว ถือใบเดียว เลขซ้ำกัน หรือส่งมาเป็น BIB)
+     *
+     * @param  list<array{0: int, 1: int, 2: int, 3: ?int, 4: int}>  $cards  ของใบสมัครเดียว
+     */
+    private static function who(array $cards, ?int $minor, int $at): ?int
+    {
+        $team = $minor !== null ? self::carried($cards, $at) : [];
+
+        if (count($team) < 2) {
+            return null;
+        }
+
+        return $team[$minor] ?? collect($cards)->first(fn (array $c) => $c[0] === $minor)[4] ?? null;
+    }
+
+    /**
+     * แยกรอบวิ่งออกจากจุดในสนาม เหลือเฉพาะรอบล่าสุดที่ไกลกว่าจุดสุดท้าย
+     *
+     * @param  array<string, mixed>  $run
+     * @param  array<string, int|float>  $order
+     * @return array<string, mixed>
+     */
+    private static function laps(array $run, array $order, int $stations, int $laps, int $final): array
+    {
+        $rounds = array_filter($run['times'], fn (string $code) => RaceLaps::parse($code) !== null, ARRAY_FILTER_USE_KEY);
+        $run['times'] = array_diff_key($run['times'], $rounds);
+        $furthest = max([-1, ...array_values(array_intersect_key($order, $run['times']))]);
+        $run['lap'] = null;
+
+        foreach ($rounds as $code => $at) {
+            if ($order[$code] > $furthest) {
+                $furthest = $order[$code];
+                $lap = RaceLaps::parse($code);
+                $run['lap'] = $lap + ['of' => $lap['leg'] > $stations ? $final : $laps, 'at' => $at];
+            }
+        }
+
+        return $run;
+    }
+
+    /**
      * @param  list<array{0: int, 1: string, 2: ?int, 3: ?int}>  $events  เรียงตามเวลา
      * @param  list<string>  $timed
      * @param  list<array{0: int, 1: int, 2: int, 3: ?int, 4: int}>  $cards  การ์ดของใบสมัครนี้
-     * @param  ?int  $manual  เวลาเข้าเส้นชัยที่เจ้าหน้าที่ใส่ให้ทีม ใช้เมื่อเครื่องอ่านไม่เห็นคนที่สองเท่านั้น
-     * @return array{start: ?int, times: array<string, int>, finishes: array<int|string, int>, partner: ?array{at: int, athletes: list<int>, manual: ?int}}
+     * @param  ?int  $manual  เวลาเข้าเส้นชัยที่เจ้าหน้าที่ใส่ให้ ใช้เมื่อเครื่องอ่านไม่เห็นก่อนหน้านั้น ทีมคู่ใช้แทนคนที่สองที่อ่านไม่ติด
+     * @param  array<string, int|float>  $order  ลำดับของจุดในสนาม รวมรอบวิ่ง
+     * @param  int  $gap  ทีมคู่ห่างกันได้ไม่เกินเท่านี้จึงถือว่าผ่านจุดพร้อมกัน (มิลลิวินาที)
+     * @return array{start: ?int, times: array<string, int>, finishes: array<int|string, int>, partner: ?array{at: int, athletes: list<int>, manual: ?int}, waiting: ?array{code: string, at: int, athletes: list<int>}, typed: bool}
      */
-    private static function fold(array $events, array $timed, array $cards, ?int $manual): array
+    private static function fold(array $events, array $timed, array $cards, ?int $manual, array $order, int $gap): array
     {
         $gate = [RaceCourse::START => true, RaceCourse::SHARED => true];
         $station = fn (int $from = 0) => collect($events)->first(fn (array $e) => $e[0] >= $from && ! isset($gate[$e[1]]) && $e[1] !== RaceCourse::FINISH)[0] ?? null;
         $first = $station();
-        $start = null;
+        $start = $together = null;
+        $seen = $arrived = [];
 
-        foreach ($events as [$at, $code]) {
+        // เห็นการ์ดที่จุดนี้แล้วนับให้ทีมได้เลยไหม: เดี่ยวได้ทันที ทีมคู่ต้องเห็นอีกคนที่จุดเดียวกันในเวลาใกล้กัน
+        $counts = function (string $code, int $at, ?int $minor) use ($cards, $gap, &$seen, &$arrived): bool {
+            $who = self::who($cards, $minor, $at);
+            $arrived[$code][$who ?? ''] ??= $at;
+            $seen[$code][$who ?? ''] = $at;
+
+            return $who === null || collect($seen[$code])->contains(fn (int $last, int|string $other) => $other !== $who && $at - $last <= $gap);
+        };
+
+        foreach ($events as [$at, $code, $minor]) {
             // การ์ดที่เพิ่งรับต่อใกล้เส้นชัยถูกอ่านก่อนคนใหม่ออกตัว ไม่ใช่การเข้าเส้นชัย
             if ($code === RaceCourse::FINISH && ($start === null || ($first !== null && $at < $first))) {
                 continue;
@@ -316,13 +400,13 @@ final class RaceTimeline
             }
 
             $start = $at;
+            $together = $counts(RaceCourse::START, $at, $minor) ? $at : $together;
         }
 
         $first = $station($start ?? 0);
 
-        $times = $start !== null ? [RaceCourse::START => $start] : [];
+        $times = $finishes = $reached = [];
         $last = end($timed) ?: null;
-        $finishes = [];
 
         foreach ($events as [$at, $code, $minor]) {
             if ($code === RaceCourse::START || ($start !== null && $at < $start)) {
@@ -330,7 +414,7 @@ final class RaceTimeline
             }
 
             if ($code === RaceCourse::SHARED) {
-                if ($start === null || $last === null || ! isset($times[$last])) {
+                if ($start === null || $last === null || ! isset($reached[$last])) {
                     continue;
                 }
 
@@ -344,32 +428,60 @@ final class RaceTimeline
 
                 $finishes[$minor ?? ''] ??= $at;
             } else {
-                $times[$code] ??= $at;
+                $reached[$code] = true;
+
+                if ($counts($code, $at, $minor)) {
+                    $times[$code] ??= $at;
+                }
             }
         }
 
-        if ($finishes === []) {
-            return ['start' => $start, 'times' => $times, 'finishes' => [], 'partner' => null];
-        }
-
-        $earliest = min($finishes);
-        $carried = self::carried($cards, $earliest);
-        $missing = array_diff_key($carried, $finishes);
         $partner = null;
 
-        if (count($carried) < 2 || isset($finishes[''])) {
-            // เดี่ยว แยกคนไม่ได้ หรือ Race server ส่งมาเป็น BIB ของทีม
-            $times[RaceCourse::FINISH] = $finishes[''] ?? $earliest;
-        } elseif ($missing === []) {
-            $times[RaceCourse::FINISH] = max(array_intersect_key($finishes, $carried));
-        } else {
-            $partner = ['at' => $earliest, 'athletes' => array_values($missing), 'manual' => $manual !== null ? max($manual, $earliest) : null];
+        // เจ้าหน้าที่ใส่เวลาให้เพราะรอบสุดท้ายอ่านไม่ติด การ์ดที่ถูกอ่านหลังจากนั้นคือคนที่แข่งจบแล้วเดินผ่าน
+        $typed = $manual !== null && $start !== null && $manual > $start && ($finishes === [] || min($finishes) > $manual);
 
-            if ($manual !== null) {
-                $times[RaceCourse::FINISH] = $partner['manual'];
+        if ($typed) {
+            $finish = $manual;
+        } elseif ($finishes !== []) {
+            $earliest = min($finishes);
+            $carried = self::carried($cards, $earliest);
+            $missing = array_diff_key($carried, $finishes);
+
+            if (count($carried) < 2 || isset($finishes[''])) {
+                // เดี่ยว แยกคนไม่ได้ หรือ Race server ส่งมาเป็น BIB ของทีม
+                $finish = $finishes[''] ?? $earliest;
+            } elseif ($missing === []) {
+                $finish = max(array_intersect_key($finishes, $carried));
+            } else {
+                $partner = ['at' => $earliest, 'athletes' => array_values($missing), 'manual' => $manual !== null ? max($manual, $earliest) : null];
+                $finish = $partner['manual'];
             }
         }
 
-        return ['start' => $start, 'times' => $times, 'finishes' => $finishes, 'partner' => $partner];
+        // ทีมไปถึงจุดที่ไกลกว่าแล้ว จุดก่อนหน้าที่เห็นไม่ครบคือการ์ดอ่านพลาด เติมจากเวลาที่มี (คนที่มาถึงหลังสุด)
+        $furthest = $typed || $finishes !== [] ? PHP_INT_MAX : max([-1, ...array_values(array_intersect_key($order, $times))]);
+        $pending = $together === null && $start !== null && $furthest < 0 ? [RaceCourse::START] : [];
+
+        foreach (array_diff_key($reached, $times) as $code => $_) {
+            if ($order[$code] < $furthest) {
+                $times[$code] = max($arrived[$code]);
+            } else {
+                $pending[] = $code;
+            }
+        }
+
+        $waiting = null;
+
+        if ($pending !== []) {
+            usort($pending, fn (string $a, string $b) => $order[$b] <=> $order[$a]);
+            $at = max($seen[$pending[0]]);
+            $waiting = ['code' => $pending[0], 'at' => $at, 'athletes' => array_values(array_diff(self::carried($cards, $at), array_keys($seen[$pending[0]])))];
+        }
+
+        $start = $together ?? ($furthest >= 0 ? $start : null);
+        $times = ($start !== null ? [RaceCourse::START => $start] : []) + $times + (isset($finish) ? [RaceCourse::FINISH => $finish] : []);
+
+        return ['start' => $start, 'times' => $times, 'finishes' => $finishes, 'partner' => $partner, 'waiting' => $waiting, 'typed' => $typed];
     }
 }

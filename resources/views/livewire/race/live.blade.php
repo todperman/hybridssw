@@ -9,7 +9,7 @@
     $lastIndex = max(1, count($board->checkpoints) - 1);
 @endphp
 
-<div wire:poll.5s class="min-h-screen">
+<div wire:poll.5s data-race-now="{{ $board->now->getTimestampMs() }}" class="min-h-screen">
     <header class="sticky top-0 z-30 border-b border-[var(--m-line)] bg-[#041c28]/90 backdrop-blur-md">
         <div class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
             <a href="{{ $race->url() }}" class="flex min-w-0 items-center gap-3">
@@ -119,7 +119,10 @@
                                     <span class="block text-[12.5px] tabular-nums text-[var(--m-muted)]">{{ $r['gap_ms'] ? '+'.\App\Support\RaceCourse::clock($r['gap_ms']) : ($r['rank'] === 1 ? 'อันดับ 1' : '') }}</span>
                                     @break
                                 @case('running')
-                                    <span class="block font-display text-[19px] font-bold tabular-nums leading-tight text-white" x-data="raceElapsed({{ (int) $r['elapsed_ms'] }})" x-text="text">{{ \App\Support\RaceCourse::clock($r['elapsed_ms']) }}</span>
+                                    {{-- ผ่านจุดในสนามแต่เครื่องอ่านไม่เห็นตอนออกตัว ยังไม่มีเวลาให้เดิน --}}
+                                    @if ($r['start_at'])
+                                        <span wire:key="t-{{ $r['entry']->id }}-{{ $r['start_at']->getTimestampMs() }}" wire:ignore data-race-start="{{ $r['start_at']->getTimestampMs() }}" class="block font-display text-[19px] font-bold tabular-nums leading-tight text-white">{{ \App\Support\RaceCourse::clock($r['elapsed_ms']) }}</span>
+                                    @endif
                                     <span class="block text-[12.5px] text-[var(--m-muted)]">กำลังแข่ง</span>
                                     @break
                                 @default

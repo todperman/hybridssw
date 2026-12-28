@@ -97,6 +97,8 @@ class RaceTimingIngest
             $accepted += DB::table('race_passings')->insertOrIgnore($chunk);
         }
 
+        $this->confirmCards($race, $rows, $now);
+
         return [
             'accepted' => $accepted,
             'duplicates' => max(0, count($passings) - count($rejected) - $accepted),
@@ -165,6 +167,25 @@ class RaceTimingIngest
             'rssi' => $number($p['rssi'] ?? null, -128, 127),
             'duration_ms' => $number($p['duration_ms'] ?? null, 0, 86400000),
         ];
+    }
+
+    /** การ์ดที่ลงทะเบียนโดยพิมพ์เลขเอง แล้วเครื่องอ่านจุดไหนก็ได้เห็นหลังจากนั้น = เลขตรงกับการ์ดจริง */
+    private function confirmCards(Race $race, array $rows, CarbonImmutable $now): void
+    {
+        $seen = [];
+
+        foreach ($rows as $row) {
+            if ($row['minor'] !== null) {
+                $seen[$row['minor']] = max($seen[$row['minor']] ?? '', $row['passed_at']);
+            }
+        }
+
+        $cards = $seen === [] ? collect() : $race->cards()->held()->whereNull('verified_at')->whereIn('minor', array_keys($seen))->get()
+            ->filter(fn (RaceCard $c) => $c->registered_at->format('Y-m-d H:i:s.v') <= $seen[$c->minor]);
+
+        if ($cards->isNotEmpty()) {
+            RaceCard::whereKey($cards->modelKeys())->update(['verified_at' => $now]);
+        }
     }
 
     /** การ์ดที่โต๊ะลงทะเบียนเห็น: เก็บแค่ครั้งล่าสุด และยืนยันการ์ดที่ลงทะเบียนไว้แล้วว่ามีจริง */

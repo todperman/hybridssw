@@ -289,7 +289,7 @@
                 </div>
             </div>
 
-            <details class="monitor-details mt-3">
+            <details wire:ignore.self class="monitor-details mt-3">
                 <summary>ดูเป็นตาราง</summary>
                 <div class="mt-3 max-h-64 overflow-y-auto">
                     <table class="monitor-table w-full">

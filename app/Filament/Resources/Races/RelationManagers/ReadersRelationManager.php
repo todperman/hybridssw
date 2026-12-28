@@ -52,7 +52,7 @@ class ReadersRelationManager extends RelationManager
                 ->helperText('ตรงกับ Reader ID ในหัวข้อ MQTT เช่น A1 หรือ B2 (ตัวพิมพ์ใหญ่เล็กต้องตรงกัน)'),
             Select::make('checkpoint')->label('อยู่ที่จุด')->options(fn () => RaceCourse::readerPoints($this->race()))
                 ->placeholder('ยังไม่จับคู่')
-                ->helperText('เลน A และ B ของประตูเดียวกันเลือกจุดเดียวกัน แก้ทีหลังได้ ผลที่ผ่านมาจะคำนวณใหม่ให้'),
+                ->helperText('สนามที่ทุกสถานีใช้ทางเข้าออกร่วมกัน เลือกจากกลุ่ม "ประตูที่ใช้ร่วมทุกสถานี" เครื่องที่ตั้งจุดเดียวกันเลือกจุดเดียวกัน แก้ทีหลังได้ ผลที่ผ่านมาจะคำนวณใหม่ให้'),
             TextInput::make('note')->label('หมายเหตุ')->maxLength(80)->placeholder('เช่น เลน A · 192.168.50.111'),
         ])->columns(1);
     }
@@ -104,6 +104,25 @@ class ReadersRelationManager extends RelationManager
                     ->action(function () {
                         $this->race()->update(['timing_from_at' => null]);
                         Notification::make()->title('นับเวลาตั้งแต่ต้นวันแข่ง')->success()->send();
+                    }),
+                Action::make('timingRules')
+                    ->label('กติกาจับเวลา')
+                    ->icon('heroicon-o-adjustments-horizontal')
+                    ->color('gray')
+                    ->modalDescription('แก้ได้ตลอด ผลที่ผ่านมาคำนวณใหม่ให้ทันทีทั้งบนเว็บและจอในสนาม')
+                    ->modalSubmitActionLabel('บันทึก')
+                    ->fillForm(fn () => $this->race()->only(['run_laps', 'finish_laps', 'pair_gap_seconds']))
+                    ->schema([
+                        TextInput::make('run_laps')->label('วิ่งก่อนเข้าแต่ละสถานี')->suffix('รอบ')->required()->integer()->minValue(1)->maxValue(50)
+                            ->helperText('ใช้เมื่อมีเครื่องอ่านที่จุดนับรอบวิ่ง ทางเข้าสถานีนับเมื่อวิ่งครบแล้วเท่านั้น'),
+                        TextInput::make('finish_laps')->label('วิ่งหลังสถานีสุดท้าย')->suffix('รอบ')->required()->integer()->minValue(0)->maxValue(50)
+                            ->helperText('ครบรอบสุดท้ายที่จุดนับรอบ = เข้าเส้นชัย ใส่ 0 ถ้าจบเมื่อออกจากสถานีสุดท้าย'),
+                        TextInput::make('pair_gap_seconds')->label('ทีมคู่ห่างกันได้ไม่เกิน')->suffix('วินาที')->required()->integer()->minValue(5)->maxValue(600)
+                            ->helperText('นับว่าผ่านจุดเมื่อเห็นการ์ดทั้งสองใบห่างกันไม่เกินนี้ ใช้เวลาของใบหลัง ส่วนเส้นชัยหยุดเวลาเมื่อคนที่สองเข้าเสมอ'),
+                    ])
+                    ->action(function (array $data) {
+                        $this->race()->update(array_map('intval', $data));
+                        Notification::make()->title('บันทึกกติกาจับเวลาแล้ว')->success()->send();
                     }),
                 CreateAction::make()->label('เพิ่มเครื่องอ่าน')->createAnother(true),
             ])
