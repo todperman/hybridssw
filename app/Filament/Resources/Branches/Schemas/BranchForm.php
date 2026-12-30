@@ -162,8 +162,11 @@ class BranchForm
                     ->maxItems(20)
                     ->default(array_map(fn ($p) => ['price' => $p], $defaults['tiers'] ?? []))
                     // เก็บเป็นรายการตัวเลขล้วน ไม่ใช่ [{price: ...}] ให้ PriceTable อ่านตรง ๆ ได้
-                    ->afterStateHydrated(function (Repeater $component, $state) {
-                        if (is_array($state) && $state !== [] && ! is_array(reset($state))) {
+                    // สาขาที่ยังไม่เคยตั้งราคา หน้าเว็บใช้ราคาตั้งต้นอยู่ จึงโชว์ราคานั้นให้แก้ต่อ ไม่ใช่ฟอร์มว่าง
+                    ->afterStateHydrated(function (Repeater $component, $state) use ($defaults) {
+                        if (blank($state)) {
+                            $component->state(array_map(fn ($p) => ['price' => $p], $defaults['tiers'] ?? []));
+                        } elseif (is_array($state) && ! is_array(reset($state))) {
                             $component->state(array_map(fn ($p) => ['price' => $p], array_values($state)));
                         }
                     })
@@ -174,7 +177,8 @@ class BranchForm
                     ->minValue(0)
                     ->suffix('บาท/ชม.')
                     ->required()
-                    ->default($defaults['extra_per_person'] ?? 0),
+                    ->default($defaults['extra_per_person'] ?? 0)
+                    ->afterStateHydrated(fn (TextInput $component, $state) => $state === null || $state === '' ? $component->state($defaults['extra_per_person'] ?? 0) : null),
             ]);
     }
 }

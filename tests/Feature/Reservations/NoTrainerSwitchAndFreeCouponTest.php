@@ -162,4 +162,24 @@ class NoTrainerSwitchAndFreeCouponTest extends TestCase
 
         $this->artisan('coupons:free', ['--count' => 2, '--code' => 'SAME'])->assertFailed();
     }
+
+    #[Test]
+    public function a_branch_that_never_set_prices_shows_the_prices_in_use_and_saves_without_errors(): void
+    {
+        $gym = $this->makeGym(['pricing' => null]);
+        $this->actingAs($this->makeAdmin($gym));
+
+        $page = Livewire::test(EditBranch::class, ['record' => $gym->getRouteKey()]);
+        $state = $page->instance()->data;
+        $this->assertSame(530, (int) $state['pricing']['with_trainer']['extra_per_person']);
+        $this->assertSame(400, (int) $state['pricing']['without_trainer']['extra_per_person']);
+        $this->assertCount(5, $state['pricing']['without_trainer']['tiers']);
+
+        $page->fillForm(['allow_no_trainer' => true])->call('save')->assertHasNoFormErrors();
+
+        $gym->refresh();
+        $this->assertTrue($gym->allow_no_trainer);
+        $this->assertEquals([500, 950, 1350, 1700, 2000], $gym->pricing['without_trainer']['tiers']);
+        $this->assertSame(950.0, $gym->priceTable()->perHour(2, false));
+    }
 }
