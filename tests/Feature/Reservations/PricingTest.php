@@ -99,6 +99,9 @@ class PricingTest extends TestCase
         $page = Livewire::actingAs($me->user)->test(BookingWizard::class)
             ->call('selectDay', '2026-10-16')->call('setHours', 2);
 
+        $this->assertSame(1000.0, $page->instance()->quote->amount, 'มีสิทธิ์เข้าใช้เอง ตั้งต้นที่ไม่มี Trainer');
+
+        $page->call('chooseWithTrainer');
         $this->assertSame(2100.0, $page->instance()->quote->amount);
 
         $page->call('chooseTrainer', null);

@@ -207,6 +207,8 @@ class CouponTest extends TestCase
         $me->update(['can_book_without_trainer' => true]);
         $page = Livewire::actingAs($me->user)->test(BookingWizard::class)
             ->call('selectDay', '2026-10-16')
+            ->assertSet('noTrainer', true) // มีสิทธิ์เข้าใช้เอง ตั้งต้นที่ไม่มี Trainer
+            ->call('chooseWithTrainer')
             ->set('couponCode', 'ten')->call('applyCoupon')->assertSet('couponApplied', 'TEN')
             ->call('chooseTrainer', null);
         $page->instance()->quote;

@@ -57,6 +57,9 @@ class BookingWizard extends Component
 
     public ?int $trainerId = null;
     public bool $noTrainer = false;
+
+    /** ผู้จองกด "มี Trainer" เอง (หรือมาจากหน้าตาราง Trainer) ไม่ต้องสลับกลับไปเข้าใช้เองให้อีก */
+    public bool $wantsTrainer = false;
     public ?int $payerId = null;
 
     public ?string $error = null;
@@ -75,6 +78,9 @@ class BookingWizard extends Component
         } else {
             $this->trainerId = $user->trainer->id;
         }
+
+        // เข้าใช้เองได้ = ตั้งต้นที่ "เข้าใช้เอง ไม่มี Trainer" ผู้จองกดเปลี่ยนเป็นมี Trainer ได้
+        $this->noTrainer = $this->isTrainee() && $this->mayGoWithoutTrainer;
 
         $this->prefillFromQuery();
     }
@@ -106,6 +112,7 @@ class BookingWizard extends Component
                     if ($this->trainers->contains('id', $trainer)) {
                         $this->trainerId = $trainer;
                         $this->noTrainer = false;
+                        $this->wantsTrainer = true;
                     } else {
                         $this->error = 'Trainer ที่เลือกไม่ว่างช่วงนี้แล้ว เลือก Trainer คนอื่นได้เลย';
                     }
@@ -321,6 +328,7 @@ class BookingWizard extends Component
 
         $this->trainerId = $id;
         $this->noTrainer = $id === null;
+        $this->wantsTrainer = $id !== null;
         unset($this->quote);
     }
 
@@ -328,6 +336,7 @@ class BookingWizard extends Component
     public function chooseWithTrainer(): void
     {
         $this->noTrainer = false;
+        $this->wantsTrainer = true;
         unset($this->quote);
     }
 
@@ -533,6 +542,11 @@ class BookingWizard extends Component
         // กลุ่มเปลี่ยนแล้วไม่มีสิทธิ์ไปแบบไม่มี Trainer แล้ว ต้องกลับมาเลือก Trainer
         if ($this->noTrainer && ! $this->mayGoWithoutTrainer) {
             $this->noTrainer = false;
+        }
+
+        // กลับมามีสิทธิ์เข้าใช้เอง (เช่นเอาผู้ติดตามออก) และผู้จองยังไม่ได้ขอ Trainer: กลับไปที่ค่าตั้งต้น
+        if (! $this->noTrainer && ! $this->wantsTrainer && ! $this->trainerId && $this->isTrainee() && $this->mayGoWithoutTrainer) {
+            $this->noTrainer = true;
         }
     }
 

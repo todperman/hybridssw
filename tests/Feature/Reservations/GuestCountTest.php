@@ -211,11 +211,48 @@ class GuestCountTest extends TestCase
             ->call('selectDay', $this->tomorrowAt()->toDateString())
             ->call('pickStart', '18:00');
 
+        $this->assertSame([], $page->instance()->missingSteps(), 'ตั้งต้นที่เข้าใช้เองอยู่แล้ว');
+
+        $page->call('chooseWithTrainer');
         $this->assertSame(['ไม่มี Trainer ว่างเวลานี้ เลือก "เข้าใช้เอง ไม่มี Trainer" ได้'], $page->instance()->missingSteps());
 
         $page->call('chooseTrainer', null);
         $this->assertSame([], $page->instance()->missingSteps());
         $page->call('submit')->assertHasNoErrors();
         $this->assertNull(Reservation::sole()->trainer_id);
+    }
+
+    #[Test]
+    public function with_the_branch_switch_on_step_4_starts_on_going_without_a_trainer(): void
+    {
+        $gym = $this->gym();
+        $gym->update(['allow_no_trainer' => true]);
+        $trainer = $this->makeAvailableTrainer($gym);
+        $booker = $this->makeMember($gym);
+
+        $page = Livewire::actingAs($booker->user)->test(BookingWizard::class)
+            ->call('selectDay', $this->tomorrowAt()->toDateString())
+            ->call('pickStart', '10:00');
+
+        $this->assertTrue($page->get('noTrainer'), 'ตั้งต้นที่เข้าใช้เอง');
+        $this->assertSame([], $page->instance()->missingSteps());
+
+        // เลือกมี Trainer แล้วเปลี่ยนจำนวนคน ไม่สลับกลับไปเข้าใช้เองเอง
+        $page->call('chooseWithTrainer')->call('setPeople', 2)->call('setPeople', 1);
+        $this->assertFalse($page->get('noTrainer'));
+        $this->assertSame(['เลือก Trainer หรือเข้าใช้เอง'], $page->instance()->missingSteps());
+
+        $page->call('chooseTrainer', $trainer->id)->call('submit')->assertHasNoErrors();
+        $this->assertSame($trainer->id, Reservation::sole()->trainer_id);
+    }
+
+    #[Test]
+    public function with_the_switch_off_step_4_still_starts_on_choosing_a_trainer(): void
+    {
+        $gym = $this->gym();
+        $booker = $this->makeMember($gym);
+
+        $page = Livewire::actingAs($booker->user)->test(BookingWizard::class);
+        $this->assertFalse($page->get('noTrainer'));
     }
 }
