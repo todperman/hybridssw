@@ -182,4 +182,18 @@ class NoTrainerSwitchAndFreeCouponTest extends TestCase
         $this->assertEquals([500, 950, 1350, 1700, 2000], $gym->pricing['without_trainer']['tiers']);
         $this->assertSame(950.0, $gym->priceTable()->perHour(2, false));
     }
+
+    #[Test]
+    public function an_empty_price_table_cannot_be_saved(): void
+    {
+        $gym = $this->makeGym(['pricing' => config('gym.pricing')]);
+        $this->actingAs($this->makeAdmin($gym));
+
+        Livewire::test(EditBranch::class, ['record' => $gym->getRouteKey()])
+            ->set('data.pricing.without_trainer.tiers', [])
+            ->call('save')
+            ->assertHasFormErrors(['pricing.without_trainer.tiers']);
+
+        $this->assertTrue($gym->fresh()->priceTable()->isSet(), 'ราคาเดิมยังอยู่');
+    }
 }
