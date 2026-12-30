@@ -118,7 +118,9 @@ class GymDoctorCommand extends Command
             '  กันเวลารอชำระ %d นาที%s | กลุ่มไม่มี Trainer: %s | ชำระเงิน: %s | สมัครเองได้: %s | อนุมัติการสมัคร: %s',
             (int) config('gym.reservation.hold_minutes', 30),
             config('gym.reservation.hold_ends_at_start', true) ? ' (หรือถึงเวลาเริ่ม)' : '',
-            config('gym.reservation.no_trainer_rule', 'all') === 'any' ? 'มีสิทธิ์อย่างน้อยหนึ่งคน' : 'ทุกคนต้องมีสิทธิ์',
+            \App\Models\Branch::where('is_active', true)->where('allow_no_trainer', true)->exists()
+                ? 'สาขาเปิดให้ทุกคน'
+                : (config('gym.reservation.no_trainer_rule', 'all') === 'any' ? 'มีสิทธิ์อย่างน้อยหนึ่งคน' : 'ทุกคนต้องมีสิทธิ์'),
             config('gym.payments.driver', 'manual') === 'omise' ? 'Omise' : 'แอดมินบันทึกเอง',
             RegistrationRules::publicRegistrationOpen() ? 'ใช่' : 'ไม่',
             RegistrationRules::memberRegistrationNeedsApproval() ? 'ต้องอนุมัติ' : 'ไม่ต้อง',

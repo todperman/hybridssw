@@ -98,6 +98,11 @@ class BranchForm
                             ->maxValue(12)
                             ->required()
                             ->default(4),
+                        Toggle::make('allow_no_trainer')
+                            ->label('เปิดให้สมาชิกทุกคนจองแบบไม่มี Trainer')
+                            ->helperText('เปิด = ทุกคนเลือก "เข้าใช้เอง ไม่มี Trainer" ได้ ราคาใช้ตารางแบบไม่มี Trainer · ปิด = เฉพาะสมาชิกที่แอดมินให้สิทธิ์เข้าใช้เองรายคน (หน้าสมาชิก)')
+                            ->inline(false)
+                            ->columnSpanFull(),
                         Textarea::make('payment_instructions')
                             ->label('วิธีชำระเงิน (ระหว่างที่ยังไม่เปิด Omise)')
                             ->helperText('ผู้ชำระเงินเห็นข้อความนี้ที่หน้าการจอง เช่น เลขบัญชีและช่องทางส่งสลิป แอดมินกดบันทึกรับชำระเมื่อตรวจแล้ว')

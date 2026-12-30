@@ -12,7 +12,7 @@
     $maxPeople = max((int) $branch->max_trainees, 1);
     $modes = [
         'with_trainer' => ['title' => 'มี Trainer', 'hint' => 'Trainer ดูแลตลอดชั่วโมง', 'icon' => 'users'],
-        'without_trainer' => ['title' => 'ไม่มี Trainer', 'hint' => 'เฉพาะสมาชิกที่ได้รับสิทธิ์เข้าใช้เอง', 'icon' => 'user-round'],
+        'without_trainer' => ['title' => 'ไม่มี Trainer', 'hint' => $branch->noTrainerHint(), 'icon' => 'user-round'],
     ];
     $rows = [];
     foreach ($modes as $mode => $meta) {

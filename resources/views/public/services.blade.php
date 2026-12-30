@@ -83,7 +83,7 @@
                     </div>
                     <div class="space-y-1 border-t border-line bg-white/60 px-5 py-4 text-[13px] leading-relaxed text-muted">
                         @if ($extraWith > 0)<p>มากกว่า {{ count($prices) }} คน: แบบมี Trainer เพิ่มคนละ ฿{{ number_format($extraWith) }} ต่อชั่วโมง · แบบไม่มี Trainer เพิ่มคนละ ฿{{ number_format($extraWithout) }} ต่อชั่วโมง</p>@endif
-                        <p>* แบบไม่มี Trainer สำหรับสมาชิกที่ได้รับสิทธิ์เข้าใช้เองจากเจ้าหน้าที่เท่านั้น</p>
+                        <p>* แบบไม่มี Trainer: {{ $branch?->allow_no_trainer ? 'สมาชิกทุกคนเลือกเข้าใช้ยิมเองได้' : 'สำหรับสมาชิกที่ได้รับสิทธิ์เข้าใช้เองจากเจ้าหน้าที่เท่านั้น' }}</p>
                         <p>ยอดที่ต้องชำระแสดงก่อนยืนยันการจองทุกครั้ง ราคาไม่มีค่าธรรมเนียมแอบแฝง · บุคลากรโรงพยาบาลและแพทย์ที่ได้รับสิทธิ์ ใช้ฟรีตามโควตา</p>
                     </div>
                 </div>

@@ -54,6 +54,7 @@ class GuideData
             'holdMinutes' => (int) config('gym.reservation.hold_minutes', 30),
             'reminderLead' => (int) config('gym.reminder.lead_minutes', 90),
             'noTrainerRule' => config('gym.reservation.no_trainer_rule', 'all'),
+            'noTrainerAll' => (bool) $branch?->allow_no_trainer,
             'approvalNeeded' => RegistrationRules::memberRegistrationNeedsApproval(),
             'maxHours' => max(1, (int) ($branch?->max_booking_hours ?? 1)),
             'window' => (int) ($branch?->booking_window_days ?? 30),

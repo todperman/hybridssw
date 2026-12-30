@@ -87,7 +87,7 @@ class ReservationService
             throw ReservationException::notAllowed();
         }
 
-        if ($trainer === null && ! $this->mayGoWithoutTrainer($members, $guests)) {
+        if ($trainer === null && ! $this->mayGoWithoutTrainer($members, $guests, $branch)) {
             throw ReservationException::trainerRequired();
         }
 
@@ -702,9 +702,17 @@ class ReservationService
         return $rows;
     }
 
-    /** ผู้ติดตามไม่มีบัญชีจึงไม่มีสิทธิ์เข้าใช้เอง กติกา "ทุกคนต้องมีสิทธิ์" จึงไม่ผ่านเมื่อมีผู้ติดตาม */
-    public function mayGoWithoutTrainer(Collection $members, int $guests = 0): bool
+    /**
+     * จองแบบไม่มี Trainer ได้ไหม
+     * สาขาเปิดสวิตช์ "สมาชิกทุกคนจองแบบไม่มี Trainer ได้" = ได้เสมอ (รวมกลุ่มที่มีผู้ติดตาม)
+     * ปิดสวิตช์ = ต้องมีสิทธิ์เข้าใช้เองรายคนตามกติกา all/any ผู้ติดตามไม่มีบัญชีจึงไม่มีสิทธิ์ กติกา all จึงไม่ผ่านเมื่อมีผู้ติดตาม
+     */
+    public function mayGoWithoutTrainer(Collection $members, int $guests = 0, ?Branch $branch = null): bool
     {
+        if ($branch?->allow_no_trainer) {
+            return true;
+        }
+
         return config('gym.reservation.no_trainer_rule', 'all') === 'any'
             ? $members->contains(fn (Member $m) => $m->can_book_without_trainer)
             : $guests === 0 && $members->every(fn (Member $m) => $m->can_book_without_trainer);

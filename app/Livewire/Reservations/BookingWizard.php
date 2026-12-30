@@ -183,7 +183,7 @@ class BookingWizard extends Component
     public function mayGoWithoutTrainer(): bool
     {
         return $this->participants->isNotEmpty()
-            && app(ReservationService::class)->mayGoWithoutTrainer($this->participants, $this->guests());
+            && app(ReservationService::class)->mayGoWithoutTrainer($this->participants, $this->guests(), $this->branch);
     }
 
     /**

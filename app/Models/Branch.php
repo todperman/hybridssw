@@ -23,6 +23,7 @@ class Branch extends Model
         'max_trainees',
         'booking_window_days',
         'max_booking_hours',
+        'allow_no_trainer',
         'payment_instructions',
         'is_active',
     ];
@@ -36,6 +37,7 @@ class Branch extends Model
             'max_trainees' => 'integer',
             'booking_window_days' => 'integer',
             'max_booking_hours' => 'integer',
+            'allow_no_trainer' => 'boolean',
             'is_active' => 'boolean',
         ];
     }
@@ -44,6 +46,12 @@ class Branch extends Model
     public function priceTable(): \App\Support\PriceTable
     {
         return \App\Support\PriceTable::for($this);
+    }
+
+    /** คำอธิบายสั้นว่าใครจองแบบไม่มี Trainer ได้ ใช้ในกล่องราคา หน้าบริการ และคู่มือ */
+    public function noTrainerHint(): string
+    {
+        return $this->allow_no_trainer ? 'เข้าใช้ยิมเอง สมาชิกทุกคนเลือกได้' : 'เฉพาะสมาชิกที่ได้รับสิทธิ์เข้าใช้เอง';
     }
 
     /** ตารางส่วนแบ่ง Trainer/Facility ของสาขานี้ (ไม่ตั้งใช้ค่าตั้งต้นจาก config) */
