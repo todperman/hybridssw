@@ -199,4 +199,23 @@ class GuestCountTest extends TestCase
         $this->assertSame(['ไม่มี Trainer ว่างเวลานี้ ลองเลือกเวลาอื่น'], $page->instance()->missingSteps());
         $page->assertSee('ยังขาด: ไม่มี Trainer ว่างเวลานี้');
     }
+
+    #[Test]
+    public function with_the_branch_switch_on_the_bar_points_to_going_without_a_trainer(): void
+    {
+        $gym = $this->gym();
+        $gym->update(['allow_no_trainer' => true]);
+        $booker = $this->makeMember($gym);
+
+        $page = Livewire::actingAs($booker->user)->test(BookingWizard::class)
+            ->call('selectDay', $this->tomorrowAt()->toDateString())
+            ->call('pickStart', '18:00');
+
+        $this->assertSame(['ไม่มี Trainer ว่างเวลานี้ เลือก "เข้าใช้เอง ไม่มี Trainer" ได้'], $page->instance()->missingSteps());
+
+        $page->call('chooseTrainer', null);
+        $this->assertSame([], $page->instance()->missingSteps());
+        $page->call('submit')->assertHasNoErrors();
+        $this->assertNull(Reservation::sole()->trainer_id);
+    }
 }

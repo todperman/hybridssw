@@ -200,8 +200,13 @@ class BookingWizard extends Component
             count($this->memberIds) === 0 ? 'เพิ่มผู้เข้าร่วม' : null,
             count($this->memberIds) > 0 && ! $this->payerId ? 'เลือกผู้ชำระเงิน' : null,
             $this->isTrainee() && $this->start && ! $this->trainerId && ! $this->noTrainer
-                // ไม่มีใครว่างเลยต้องบอกตรง ๆ ไม่งั้นคนจองจะนึกว่าระบบค้าง
-                ? ($this->trainers->isEmpty() ? 'ไม่มี Trainer ว่างเวลานี้ ลองเลือกเวลาอื่น' : 'เลือก Trainer')
+                // ไม่มีใครว่างเลยต้องบอกตรง ๆ ไม่งั้นคนจองจะนึกว่าระบบค้าง ถ้าเข้าใช้เองได้ให้ชี้ทางนั้นแทน
+                ? match (true) {
+                    $this->mayGoWithoutTrainer && $this->trainers->isEmpty() => 'ไม่มี Trainer ว่างเวลานี้ เลือก "เข้าใช้เอง ไม่มี Trainer" ได้',
+                    $this->mayGoWithoutTrainer => 'เลือก Trainer หรือเข้าใช้เอง',
+                    $this->trainers->isEmpty() => 'ไม่มี Trainer ว่างเวลานี้ ลองเลือกเวลาอื่น',
+                    default => 'เลือก Trainer',
+                }
                 : null,
         ]));
     }
