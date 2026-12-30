@@ -16,9 +16,10 @@ use Illuminate\Support\Str;
 class MakeFreeCouponCommand extends Command
 {
     protected $signature = 'coupons:free
-        {--code= : กำหนดโค้ดเอง (A–Z 0–9 - _) เว้นไว้ = HSFREE-สุ่ม 6 ตัว}
+        {--count=1 : จำนวนโค้ดที่จะสร้าง (มากกว่า 1 = แจกรายคน แต่ละโค้ดใช้ได้ครั้งเดียว)}
+        {--code= : กำหนดโค้ดเอง (A–Z 0–9 - _) เว้นไว้ = HSFREE-สุ่ม 6 ตัว ใช้กับ --count=1 เท่านั้น}
         {--name=จองยิมฟรี 100% : ชื่อแคมเปญที่เห็นในหลังบ้าน}
-        {--uses=20 : ใช้ได้รวมกี่ครั้ง (0 = ไม่จำกัด)}
+        {--uses= : ใช้ได้รวมกี่ครั้งต่อโค้ด (0 = ไม่จำกัด) เว้นไว้ = 20 สำหรับโค้ดเดียว, 1 สำหรับชุดหลายโค้ด}
         {--per-member=1 : ใช้ได้กี่ครั้งต่อสมาชิก (0 = ไม่จำกัด)}
         {--days=90 : ใช้ได้กี่วันนับจากวันนี้ (0 = ไม่หมดอายุ)}
         {--mode=both : both | with_trainer | without_trainer}
@@ -49,25 +50,70 @@ class MakeFreeCouponCommand extends Command
             }
         }
 
-        $code = $this->option('code') ? Coupon::normalize($this->option('code')) : $this->randomCode();
+        $count = (int) $this->option('count');
 
-        if (! preg_match('/^[A-Z0-9_-]{4,40}$/', $code)) {
+        if ($count < 1 || $count > 500) {
+            $this->error('--count ต้องอยู่ระหว่าง 1–500');
+
+            return self::FAILURE;
+        }
+
+        if ($count > 1 && $this->option('code')) {
+            $this->error('--code ใช้ได้กับโค้ดเดียว ชุดหลายโค้ดระบบสุ่มให้');
+
+            return self::FAILURE;
+        }
+
+        $code = $this->option('code') ? Coupon::normalize($this->option('code')) : null;
+
+        if ($code !== null && ! preg_match('/^[A-Z0-9_-]{4,40}$/', $code)) {
             $this->error('โค้ดต้องเป็น A–Z 0–9 - _ ยาว 4–40 ตัว');
 
             return self::FAILURE;
         }
 
-        if (Coupon::where('code', $code)->exists()) {
+        if ($code !== null && Coupon::where('code', $code)->exists()) {
             $this->error('มีโค้ด '.$code.' อยู่แล้ว');
 
             return self::FAILURE;
         }
 
-        $uses = (int) $this->option('uses');
+        // ชุดหลายโค้ด = แจกรายคน ค่าตั้งต้นแต่ละโค้ดใช้ได้ครั้งเดียว
+        $uses = $this->option('uses') !== null ? (int) $this->option('uses') : ($count > 1 ? 1 : 20);
         $perMember = (int) $this->option('per-member');
         $days = (int) $this->option('days');
 
-        $coupon = Coupon::create([
+        $coupons = collect(range(1, $count))->map(fn () => $this->createOne($code ?? $this->randomCode(), $mode, $branch, $uses, $perMember, $days));
+        $first = $coupons->first();
+
+        $this->newLine();
+
+        if ($count === 1) {
+            $this->line('  โค้ด: <fg=green;options=bold>'.$first->code.'</>');
+        } else {
+            $this->line('  สร้าง '.$count.' โค้ด (แจกคนละโค้ด):');
+            $coupons->each(fn (Coupon $c, $i) => $this->line('  '.str_pad((string) ($i + 1), 3, ' ', STR_PAD_LEFT).'. <fg=green;options=bold>'.$c->code.'</>'));
+        }
+
+        $this->table(['รายการ', 'ค่า'], [
+            ['ส่วนลด', '100% (ไม่ต้องชำระ ไม่ผ่าน Omise)'],
+            ['ใช้กับ', $first->appliesToLabel()],
+            ['สาขา', $branch?->name ?? 'ทุกสาขา'],
+            ['ใช้ได้', ($first->max_uses ? $first->max_uses.' ครั้ง' : 'ไม่จำกัด').($count > 1 ? ' ต่อโค้ด' : ' รวม')],
+            ['ต่อสมาชิก', $first->max_uses_per_member ? $first->max_uses_per_member.' ครั้ง' : 'ไม่จำกัด'],
+            ['หมดอายุ', $first->expires_at?->locale('th')->isoFormat('D MMMM YYYY') ?? 'ไม่หมดอายุ'],
+        ]);
+
+        if ($mode !== Coupon::APPLIES_WITHOUT_TRAINER) {
+            $this->warn('  การจองฟรีแบบมีเทรนเนอร์ภายนอก ยิมยังต้องจ่ายส่วนแบ่ง Trainer ตามตาราง ถ้าไม่ต้องการให้ใช้ --mode=without_trainer');
+        }
+
+        return self::SUCCESS;
+    }
+
+    protected function createOne(string $code, string $mode, ?Branch $branch, int $uses, int $perMember, int $days): Coupon
+    {
+        return Coupon::create([
             'code' => $code,
             'name' => (string) $this->option('name'),
             'description' => 'สร้างด้วยคำสั่ง coupons:free · ส่วนลด 100% ยอดเป็น 0 ยืนยันการจองทันที',
@@ -83,23 +129,6 @@ class MakeFreeCouponCommand extends Command
             'max_uses_per_member' => $perMember > 0 ? $perMember : null,
             'is_active' => true,
         ]);
-
-        $this->newLine();
-        $this->line('  โค้ด: <fg=green;options=bold>'.$coupon->code.'</>');
-        $this->table(['รายการ', 'ค่า'], [
-            ['ส่วนลด', '100% (ไม่ต้องชำระ ไม่ผ่าน Omise)'],
-            ['ใช้กับ', $coupon->appliesToLabel()],
-            ['สาขา', $branch?->name ?? 'ทุกสาขา'],
-            ['ใช้ได้รวม', $coupon->max_uses ? $coupon->max_uses.' ครั้ง' : 'ไม่จำกัด'],
-            ['ต่อสมาชิก', $coupon->max_uses_per_member ? $coupon->max_uses_per_member.' ครั้ง' : 'ไม่จำกัด'],
-            ['หมดอายุ', $coupon->expires_at?->locale('th')->isoFormat('D MMMM YYYY') ?? 'ไม่หมดอายุ'],
-        ]);
-
-        if ($mode !== Coupon::APPLIES_WITHOUT_TRAINER) {
-            $this->warn('  การจองฟรีแบบมีเทรนเนอร์ภายนอก ยิมยังต้องจ่ายส่วนแบ่ง Trainer ตามตาราง ถ้าไม่ต้องการให้ใช้ --mode=without_trainer');
-        }
-
-        return self::SUCCESS;
     }
 
     /** HSFREE-XXXXXX ตัดตัวที่สับสนกันง่าย (0 O 1 I L) ออก */

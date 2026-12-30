@@ -804,6 +804,7 @@ cd public/img/stations && for f in *.svg; do magick -background none -density 60
 
 `php artisan coupons:free` สร้างโค้ดสุ่ม `HSFREE-XXXXXX` (repo เป็นสาธารณะ ห้ามฝังโค้ดจริงในซอร์ส) ค่าตั้งต้น ใช้ได้รวม 20 ครั้ง ครั้งละ 1 ต่อสมาชิก หมดอายุ 90 วัน
 ปรับด้วย `--uses --per-member --days --mode=both|with_trainer|without_trainer --branch=รหัสสาขา --code=กำหนดเอง --name=`
+แจกรายคน: `--count=5` สร้าง 5 โค้ดแยกกัน แต่ละโค้ดใช้ได้ครั้งเดียว (ค่าตั้งต้นของชุดหลายโค้ด)
 ยอดเป็น 0 การจองยืนยันทันทีไม่ผ่าน Omise ถ้าใช้กับแบบมีเทรนเนอร์ภายนอก ยิมยังจ่ายส่วนแบ่ง Trainer ตามตาราง
 
 ### คูปองส่วนลด

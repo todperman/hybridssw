@@ -130,4 +130,36 @@ class NoTrainerSwitchAndFreeCouponTest extends TestCase
         $this->artisan('coupons:free', ['--mode' => 'everyone'])->assertFailed();
         $this->artisan('coupons:free', ['--code' => 'ฟรี'])->assertFailed();
     }
+
+    #[Test]
+    public function a_batch_makes_separate_single_use_codes_for_individual_people(): void
+    {
+        $gym = $this->makeGym(['pricing' => config('gym.pricing')]);
+
+        $this->artisan('coupons:free', ['--count' => 5])
+            ->expectsOutputToContain('สร้าง 5 โค้ด')
+            ->assertSuccessful();
+
+        $codes = Coupon::orderBy('id')->get();
+        $this->assertCount(5, $codes);
+        $this->assertCount(5, $codes->pluck('code')->unique());
+        $codes->each(fn (Coupon $c) => $this->assertSame(1, $c->max_uses, 'แต่ละโค้ดใช้ได้ครั้งเดียว'));
+        $codes->each(fn (Coupon $c) => $this->assertSame(Coupon::APPLIES_BOTH, $c->applies_to));
+
+        // คนแรกใช้โค้ดแรกแล้ว คนอื่นใช้โค้ดเดียวกันไม่ได้
+        $trainer = $this->makeAvailableTrainer($gym);
+        $a = $this->makeMember($gym);
+        $b = $this->makeMember($gym);
+        $r = $this->reservations()->create($gym, $this->tomorrowAt(18), 1, [$a->id], $a->id, $trainer, $a->user, Reservation::VIA_TRAINEE, $codes[0]->code);
+        $this->assertSame(ReservationStatus::Confirmed, $r->status);
+
+        try {
+            $this->reservations()->create($gym, $this->tomorrowAt(10), 1, [$b->id], $b->id, $trainer, $b->user, Reservation::VIA_TRAINEE, $codes[0]->code);
+            $this->fail('โค้ดใช้ครบแล้ว');
+        } catch (ReservationException $e) {
+            $this->assertSame('coupon_exhausted', $e->reason);
+        }
+
+        $this->artisan('coupons:free', ['--count' => 2, '--code' => 'SAME'])->assertFailed();
+    }
 }
