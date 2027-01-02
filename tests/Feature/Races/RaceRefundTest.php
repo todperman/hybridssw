@@ -237,4 +237,17 @@ class RaceRefundTest extends TestCase
         $this->expectExceptionMessage('ใบนี้มีเงินเข้าแล้ว ยกเลิกเองไม่ได้');
         app(RaceRegistrationService::class)->withdraw($entry->fresh(), $racer);
     }
+
+    #[Test]
+    public function an_unreachable_omise_is_asked_once_not_for_every_line_of_the_dialog(): void
+    {
+        [$entry] = $this->paidEntry(Payment::METHOD_CARD, 'chrg_down');
+        Http::fake(['api.omise.co/*' => Http::response(['object' => 'error', 'code' => 'not_found', 'message' => 'charge was not found'], 404)]);
+
+        Livewire::test(ViewRaceEntry::class, ['record' => $entry->id])
+            ->mountAction('refund')
+            ->assertMountedActionModalSee('ถาม Omise ไม่ได้ตอนนี้');
+
+        Http::assertSentCount(1);
+    }
 }

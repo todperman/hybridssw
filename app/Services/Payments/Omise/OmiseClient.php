@@ -38,7 +38,7 @@ class OmiseClient
 
     public function retrieveCharge(string $chargeId): array
     {
-        return $this->send(fn () => $this->secret()->retry(2, 300, fn ($e) => $e instanceof ConnectionException)->get('/charges/'.rawurlencode($chargeId)));
+        return $this->send(fn () => $this->secret()->retry(2, 300, fn ($e) => $e instanceof ConnectionException, throw: false)->get('/charges/'.rawurlencode($chargeId)));
     }
 
     public function refund(string $chargeId, int $amount, array $metadata = []): array

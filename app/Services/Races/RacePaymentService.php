@@ -324,7 +324,8 @@ class RacePaymentService
                 try {
                     $c = $this->omise->retrieveCharge($payment->provider_charge_id);
                 } catch (OmiseException) {
-                    return null;
+                    // จำไว้ด้วยว่าถามไม่ได้ (null ไม่ถูกเก็บ) ไม่งั้นหน้าต่างเดียวถามซ้ำสิบกว่าครั้งและค้างอยู่นานเมื่อ Omise ล่ม
+                    return false;
                 }
 
                 return [
@@ -333,7 +334,7 @@ class RacePaymentService
                     'refundable' => isset($c['refundable']) ? (bool) $c['refundable'] : null,
                     'partial' => isset($c['partially_refundable']) ? (bool) $c['partially_refundable'] : null,
                 ];
-            });
+            }) ?: null;
         }
 
         $windowOpen = $online
