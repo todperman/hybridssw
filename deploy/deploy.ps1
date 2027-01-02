@@ -54,6 +54,21 @@ function Invoke-Artisan([string[]]$arguments) {
     Invoke-Native ('artisan ' + ($arguments -join ' ')) { & $script:Php 'artisan' @arguments }
 }
 
+# Windows ไม่ยอมให้เขียนทับไฟล์ cache ที่คำขออื่นเปิดอยู่พอดี (Access is denied) ลองใหม่แล้วมักผ่าน
+function Invoke-ArtisanWithRetry([string[]]$arguments, [int]$tries = 4) {
+    for ($attempt = 1; $attempt -le $tries; $attempt++) {
+        try {
+            Invoke-Artisan $arguments
+            return
+        }
+        catch {
+            if ($attempt -eq $tries) { throw }
+            Write-Host ('    ' + $_.Exception.Message + ' ลองใหม่ครั้งที่ ' + ($attempt + 1)) -ForegroundColor Yellow
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+
 $wentDown = $false
 $failed = $false
 
@@ -124,8 +139,10 @@ try {
     & $Php 'artisan' 'migrate:status' '--pending=1' | Out-Null
     $hasPendingMigrations = $LASTEXITCODE -ne 0
     $hasNewCode = $before -ne $target
+    # ไม่มีไฟล์นี้แปลว่ารอบก่อนพังก่อนรวบ cache เสร็จ รันซ้ำแล้วต้องทำต่อให้จบ ไม่ใช่ข้าม
+    $cacheMissing = -not (Test-Path 'bootstrap\cache\config.php')
 
-    if (-not $hasNewCode -and -not $hasPendingMigrations -and -not $Force) {
+    if (-not $hasNewCode -and -not $hasPendingMigrations -and -not $cacheMissing -and -not $Force) {
         Write-Ok ('โค้ดล่าสุดอยู่แล้ว (' + $before.Substring(0, 7) + ') และไม่มี migration ค้าง ข้ามการอัปเดต ใช้ -Force ถ้าต้องการรันทุกขั้นใหม่')
     }
     else {
@@ -137,6 +154,9 @@ try {
         }
         elseif ($hasPendingMigrations) {
             Write-Host '    โค้ดล่าสุดอยู่แล้ว แต่ยังมี migration ค้าง จะอัปเดตฐานข้อมูลให้' -ForegroundColor Yellow
+        }
+        elseif ($cacheMissing) {
+            Write-Host '    โค้ดล่าสุดอยู่แล้ว แต่รอบก่อนรวบ cache ไม่เสร็จ จะทำให้จบ' -ForegroundColor Yellow
         }
 
         $needComposer = $Force -or -not (Test-Path 'vendor\autoload.php') -or ($changed -contains 'composer.lock')
@@ -208,8 +228,10 @@ try {
 
         Write-Step 'รวบ cache ใหม่'
         Invoke-Artisan @('filament:assets')
-        Invoke-Artisan @('optimize:clear')
-        Invoke-Artisan @('optimize')
+        # ไม่ลบ packages.php/services.php (compiled) composer สร้างให้ใหม่เองเมื่อแพ็กเกจเปลี่ยน
+        # ถ้าลบ ทุกคำขอที่เข้ามาจะแย่งกันสร้าง ทั้ง deploy และหน้าเว็บจึงเจอ Access is denied ได้
+        Invoke-ArtisanWithRetry @('optimize:clear', '--except=compiled')
+        Invoke-ArtisanWithRetry @('optimize')
     }
 }
 catch {
