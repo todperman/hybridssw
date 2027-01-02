@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FOLDER = "race-bridge"
-FILES = ["race_bridge.py", "race_field.py", "race_board.py", "race_web.py", "start-windows.cmd", "open-port-windows.cmd"]
+FILES = ["race_bridge.py", "race_field.py", "race_board.py", "race_web.py", "race_repair.py", "start-windows.cmd", "open-port-windows.cmd"]
 # โปรแกรมอยู่เครื่องเดียวกับ Race server จึงต่อที่เครื่องตัวเอง ชื่อใน broker ต่างจาก Mac เปิดพร้อมกันได้ตอนสลับเครื่อง
 SETTINGS = {
     "\nhost = 192.168.50.203\n": "\nhost = 127.0.0.1\n",
@@ -33,6 +33,7 @@ README = """ตัวส่งข้อมูลแข่ง Hybrid Race สำ�
 - เครื่องนี้เปิด      http://127.0.0.1:8095/
 - Mac เปิด          http://10.1.13.90:8095/desk   ลงทะเบียนการ์ด
                     http://10.1.13.90:8095/       จอผลสด
+- โปรแกรมแข่งอ่านฐานข้อมูลไม่ได้ (error 503 หลังเครื่องดับ) โปรแกรมนี้รีสตาร์ตให้เองใน 1-2 นาที ดูได้ที่หน้าตรวจระบบ
 - เครื่องดับแล้วเปิดใหม่ ถ้าหน้าต่างไม่เปิดเองหลังล็อกอิน ให้ดับเบิลคลิก start-windows.cmd อีกครั้ง
 
 ก่อนวันแข่ง

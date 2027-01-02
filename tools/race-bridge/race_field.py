@@ -468,7 +468,7 @@ class Field:
             "entries": [{
                 "reference": e["reference"], "bib": e["bib_label"], "category": (categories.get(e["category_id"]) or {}).get("name", ""), "window": (categories.get(e["category_id"]) or {}).get("window"),
                 "team": e["name"] if e["people"] else None, "checked_in": e["checked_in"],
-                "athletes": [{"position": a["position"], "name": a["name"], "nickname": a["nickname"], "card": cards.get((e["id"], a["position"]))} for a in e["athletes"]],
+                "athletes": [{"position": a["position"], "name": a["name"], "nickname": a["nickname"], "photo": self._photo(a["photo"]), "initial": a["initial"], "card": cards.get((e["id"], a["position"]))} for a in e["athletes"]],
             } for e in listed],
             "pending": len(self.ops("pending")),
             "issues": [{k: o[k] for k in ("id", "action", "minor", "message", "confirm", "operator", "at_ms")} | {"who": self._who(entries, o)} for o in self.ops("issue")],

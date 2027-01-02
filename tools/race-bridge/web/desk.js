@@ -95,6 +95,9 @@ function give(d) {
     return `<div class="desk-grid${e ? ' has-entry' : ''}">${left}<section aria-label="ใบสมัครที่เลือก">${e ? entry(d, e) : '<div class="desk-empty"><b>เลือกผู้แข่งที่ยืนอยู่หน้าโต๊ะ</b><p class="muted" style="margin-top:8px">พิมพ์ BIB หรือชื่อ แล้วใส่เลขบนการ์ด (Minor) ให้ทีละคน</p></div>'}</section></div>`;
 }
 
+// รูปไว้เทียบหน้าคนที่ยืนอยู่ คนที่ไม่ได้ส่งรูปขึ้นอักษรย่อแทน
+const photo = (a) => (a.photo ? `<img class="photo" src="${esc(a.photo)}" alt="รูปของ ${esc(a.name)}">` : `<span class="photo" aria-hidden="true">${esc(a.initial ?? '')}</span>`);
+
 function entry(d, e) {
     const now = active(e);
     const near = d.nearby.length ? `<h2 style="margin-top:20px">การ์ดที่วางบนเครื่องอ่านโต๊ะ</h2><div class="row" style="margin-top:8px">${d.nearby.map((n) => {
@@ -110,7 +113,7 @@ function entry(d, e) {
         <ul class="people">${e.athletes.map((a) => {
             const held = a.card && !a.card.returned;
             const edit = !a.card || state.changing === a.position;
-            return `<li data-key="${esc(e.reference)}-${a.position}"><div class="row" style="flex-wrap:nowrap"><div class="grow"><p class="name">${esc(a.name)}${a.nickname ? ` (${esc(a.nickname)})` : ''}</p>
+            return `<li data-key="${esc(e.reference)}-${a.position}"><div class="row" style="flex-wrap:nowrap">${photo(a)}<div class="grow"><p class="name">${esc(a.name)}${a.nickname ? ` (${esc(a.nickname)})` : ''}</p>
                 <p class="muted small">${a.card ? (held ? esc(a.card.state) + (a.card.waiting ? ' รอส่งขึ้นเว็บ' : '') : `คืนการ์ด ${a.card.minor} แล้ว`) : 'ยังไม่มีการ์ด'}</p></div>${held ? `<p class="card-no num"><span class="sr-only">การ์ด </span>${a.card.minor}</p>` : ''}</div>
                 <form data-form="card" data-position="${a.position}" ${edit ? '' : 'hidden'}><label class="sr-only" for="m${a.position}">เลขการ์ดของ ${esc(a.name)}</label>
                     <input id="m${a.position}" name="minor" class="desk-input is-number grow" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" placeholder="${held ? 'เลขการ์ดใบใหม่' : 'เลขการ์ด (Minor)'}" ${now === a.position ? 'data-card' : ''}>

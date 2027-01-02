@@ -294,6 +294,15 @@ class RaceFieldBoardTest extends TestCase
         $this->assertStringNotContainsString($entry->athletes->first()->email, json_encode(RaceFieldSnapshot::build($this->race->fresh())), 'ไม่ส่งข้อมูลติดต่อไปที่สนาม');
     }
 
+    /** โปรแกรมในสนามรีสตาร์ตโปรแกรมแข่งที่ต่อฐานข้อมูลไม่ได้ให้เอง และไม่บอกว่าเครื่องอ่านเสียเพราะเหตุนั้น */
+    #[Test]
+    public function the_venue_program_repairs_itself(): void
+    {
+        $check = Process::run(['python3', '-B', base_path('tools/race-bridge/test_bridge.py')]);
+
+        $this->assertTrue($check->successful(), $check->output().$check->errorOutput());
+    }
+
     /** หน้าในสนามใช้หน้าตาชุดเดียวกับเว็บ แก้ app.css แล้วต้องสร้าง site.css ใหม่ */
     #[Test]
     public function the_venue_pages_use_the_same_styles_as_the_website(): void

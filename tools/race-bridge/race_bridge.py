@@ -6,12 +6,13 @@ race_bridge: ส่งการอ่านการ์ดจากวง LAN �
 
 วางบนเครื่องเก็บข้อมูลเอง หรือบนเครื่องกลาง (เช่น Mac) ที่ต่อสาย LAN กับเครื่องนั้นและมีเน็ตอีกทางก็ได้
 
-- ฟัง hyb/reader/+/hit และ hyb/reader/+/hb จาก broker ในวง LAN
+- ฟัง hyb/reader/+/hit, hyb/reader/+/hb และ hyb/gateway/hb จาก broker ในวง LAN
 - ดึงรายการสแกนจาก API อ่านอย่างเดียวของเครื่องเก็บข้อมูล (พอร์ต 18081 หรือ 18080) ทุก 3 วินาที เก็บตกที่ broker ไม่ได้ส่งมา
 - รายการเดียวกันที่มาทั้งสองทางนับครั้งเดียว ใช้ทางเดียวก็ได้ เว้น host หรือ url ว่างไว้
 - เขียนทุก hit ลงคิวในไฟล์ SQLite ก่อนตอบรับ broker เน็ตหลุดหรือเครื่องดับ ข้อมูลไม่หาย
 - ส่งขึ้นเว็บเป็นชุดทุก 1 วินาที ลบออกจากคิวเมื่อเว็บตอบ 200 เท่านั้น ส่งซ้ำได้ เว็บกันซ้ำด้วย r + boot + seq
 - ส่งสถานะเครื่องอ่านทุก 30 วินาที และดึงทะเบียนการ์ดมาเก็บเป็น tags.json ทุก 15 วินาที
+- โปรแกรมแข่งต่อฐานข้อมูลของตัวเองไม่ได้ (เกิดหลังเครื่องดับ) รีสตาร์ตให้เอง เมื่ออยู่เครื่องเดียวกัน (race_repair.py)
 - ลงทะเบียนการ์ดในสนามได้ ซิงก์กับเว็บสองทาง (race_field.py) และเปิดจอผลสดในวง LAN ได้แม้เน็ตหลุด (race_web.py)
 
 ใช้ Python 3.9 ขึ้นไป ไม่ต้องติดตั้งแพ็กเกจเพิ่ม ตั้งค่าใน bridge.ini (ดู bridge.example.ini)
@@ -40,9 +41,10 @@ from pathlib import Path
 from typing import Any
 
 from race_field import Field, point_label
+from race_repair import DEFAULT, Repair
 from race_web import RaceWeb
 
-VERSION = "race-bridge 2.0"
+VERSION = "race-bridge 2.1"
 BATCH = 300
 SEND_EVERY = 1.0
 HEARTBEAT_EVERY = 30.0
@@ -69,6 +71,8 @@ FIELDS = {
 }
 
 ALREADY_RUNNING = 3  # รหัสจบโปรแกรม ให้ตัวเปิดรู้ว่าไม่ต้องลองใหม่
+
+BROKEN = "โปรแกรมแข่งอ่านฐานข้อมูลของตัวเองไม่ได้"
 
 log = logging.getLogger("race-bridge")
 
@@ -359,6 +363,9 @@ class Bridge:
         self.source = Source(api["url"], api.get("group", "") or "logs") if api.get("url", "").strip() else None
         if not self.mqtt.host and not self.source:
             raise SystemExit("ยังไม่ได้บอกว่าจะรับข้อมูลจากไหน ใส่ host ใน [mqtt] หรือ url ใน [api] ของ bridge.ini")
+        # สั่ง Docker ได้เฉพาะเครื่องตัวเอง โปรแกรมแข่งอยู่เครื่องอื่นจึงไม่ทำอะไร
+        here = self.source and urllib.parse.urlsplit(self.source.url).hostname in ("127.0.0.1", "localhost")
+        self.repair = Repair(api.get("repair", DEFAULT) if here else "")
         token = os.environ.get("HRT_TOKEN") or web.get("token", "")
         self.web = Web(web.get("url", "https://hybridssw.srisawan.com/api/race-timing/v1"), token)
         self.queue = Queue(str(folder / "queue.sqlite"))
@@ -367,6 +374,7 @@ class Bridge:
         self.lan = (lan.get("listen", "0.0.0.0"), lan.getint("port", 8090), lan.get("pin", "").strip()) if lan.getboolean("enabled", True) else None
         self.links = {"mqtt": "ยังไม่ได้ต่อ", "source": "ยังไม่ได้ต่อ", "upload": ""}
         self.readers: dict[str, float] = {}
+        self.boots: dict[str, str] = {}  # รหัสการเปิดเครื่องของตัวอ่าน -> เลขเครื่องอ่าน
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.backoff = 1.0
@@ -376,7 +384,7 @@ class Bridge:
     def listen(self) -> None:
         while not self.stop.is_set():
             try:
-                self.mqtt.connect(["hyb/reader/+/hit", "hyb/reader/+/hb"])
+                self.mqtt.connect(["hyb/reader/+/hit", "hyb/reader/+/hb", "hyb/gateway/hb"])
                 log.info("ต่อ broker %s:%s แล้ว", self.mqtt.host, self.mqtt.port)
                 self.links["mqtt"] = ""
                 pinged = time.monotonic()
@@ -408,14 +416,29 @@ class Bridge:
                     self.take_in([hit])
                     # ใช้เวลาที่อ่านจริง ข้อความที่ค้างใน broker จึงไม่ทำให้เครื่องที่ดับไปแล้วดูออนไลน์
                     seen = min(seen, float(hit["t"]) / 1000)
+                    if hit.get("boot") is not None:
+                        self.boots[str(hit["boot"])] = str(hit["r"])
                 except (ValueError, TypeError, KeyError, AttributeError):
                     log.warning("hit ผิดรูปแบบจาก %s: %r", reader, payload[:120])
             with self.lock:
                 self.readers[reader] = max(seen, self.readers.get(reader, 0))
 
+        elif topic == "hyb/gateway/hb" and not kind & 0x01:
+            self.alive(payload)
+
         # ตอบรับหลังเขียนลงดิสก์แล้วเท่านั้น ถ้าเขียนไม่สำเร็จ broker จะส่งมาใหม่
         if packet_id:
             self.mqtt.send(0x40, packet_id)
+
+    def alive(self, payload: bytes) -> None:
+        """สัญญาณชีพของชุดเครื่องอ่าน ไม่บอกเลขเครื่อง จับคู่ด้วยรหัสการเปิดเครื่องที่เห็นใน hit จึงรู้ว่ายังทำงานแม้ไม่มีใครแตะการ์ด"""
+        try:
+            scanner = json.loads(payload).get("scanner") or {}
+            reader = self.boots.get(str(scanner.get("boot"))) if scanner.get("fresh") else None
+        except (ValueError, AttributeError):
+            return
+        if reader:
+            self.saw({reader: time.time()})
 
     def take_in(self, hits: list[dict]) -> int:
         """ลงคิวส่งเว็บก่อนเสมอ แล้วจึงให้จอในสนาม"""
@@ -432,10 +455,13 @@ class Bridge:
         while not self.stop.is_set():
             try:
                 note, new = self.pull_once()
+                self.repair.good()
                 if new:
                     log.info("ดึงจากเครื่องเก็บข้อมูลได้รายการใหม่ %d", new)
             except (OSError, ValueError) as error:
                 note = f"เครื่องเก็บข้อมูล {self.source.url}: {error}"
+                if getattr(error, "code", None) == 503:
+                    self.links["source"] = note = f"{BROKEN} {self.repair.bad(self.repairing)}"
             self.links["source"] = note
             # บอกเฉพาะตอนที่เปลี่ยน ไม่อย่างนั้นข้อความเดิมจะขึ้นทุก 3 วินาที
             if note != state:
@@ -448,6 +474,9 @@ class Bridge:
                 except (OSError, ValueError) as error:
                     log.debug("อ่านสถานะเครื่องอ่านไม่ได้: %s", error)
             self.stop.wait(PULL_EVERY)
+
+    def repairing(self, text: str) -> None:
+        self.links["source"] = f"{BROKEN} {text}"
 
     def saw(self, readers: dict[str, float]) -> None:
         with self.lock:
@@ -568,18 +597,21 @@ class Bridge:
             readers = dict(self.readers)
         view = self.field.view()
         points = view[0]["race"]["readers"] if view else {}
+        fixed = f"  รีสตาร์ตโปรแกรมแข่งให้ล่าสุด {time.strftime('%H:%M', time.localtime(self.repair.last))} น." if self.repair.last else ""
         return {
             "version": VERSION, "now_ms": int(time.time() * 1000),
             "race": view[0]["race"]["title"] if view else None,
             "links": [
                 {"name": "ข้อความสดจากเครื่องอ่าน", "detail": f"MQTT {self.mqtt.host}:{self.mqtt.port}", "used": bool(self.mqtt.host), "error": self.links["mqtt"]},
-                {"name": "ข้อมูลในเครื่องเก็บข้อมูล", "detail": self.source.url if self.source else "", "used": bool(self.source), "error": self.links["source"]},
+                {"name": "ข้อมูลในเครื่องเก็บข้อมูล", "detail": self.source.url + fixed if self.source else "", "used": bool(self.source), "error": self.links["source"]},
                 {"name": "ส่งเวลาขึ้นเว็บ", "detail": f"ค้างส่ง {self.queue.size()} รายการ", "used": True, "error": self.links["upload"]},
                 {"name": "ซิงก์ทะเบียนการ์ดกับเว็บ", "detail": f"ค้างส่ง {len(self.field.ops('pending'))} รายการ", "used": True, "error": self.field.web_error},
             ],
             "readers": [{
                 "code": code, "point": point_label(view[1], points[code]) if points.get(code) else None,
-                "online": time.time() - readers.get(code, 0) < READER_STALE, "seen_ms": int(readers[code] * 1000) if code in readers else None,
+                # สถานะเครื่องอ่านที่ไม่มีใครแตะการ์ดมาจากโปรแกรมแข่ง ถามไม่ได้ = ยังไม่ทราบ ไม่ใช่เสีย
+                "online": True if time.time() - readers.get(code, 0) < READER_STALE else None if self.source and self.links["source"] else False,
+                "seen_ms": int(readers[code] * 1000) if code in readers else None,
             } for code in sorted(set(readers) | set(points))],
             "reads": self.field.recent(self.queue.waiting()),
         }
