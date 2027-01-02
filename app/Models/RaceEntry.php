@@ -257,6 +257,24 @@ class RaceEntry extends Model
         return $this->payments->first(fn (RacePayment $p) => $p->status === PaymentStatus::Succeeded && ! $p->needs_review);
     }
 
+    /** ส่วนต่างที่ยังไม่ได้คืน: เปลี่ยนเป็นประเภทที่ถูกกว่าแล้ว ยอดของใบจึงต่ำกว่าที่ชำระมา */
+    public function refundDue(): float
+    {
+        $paid = $this->isConfirmed() ? $this->paidPayment() : null;
+
+        return $paid && ! $paid->isRefunded() ? max(0, round((float) $paid->amount - (float) $this->amount, 2)) : 0.0;
+    }
+
+    /** เงื่อนไขเดียวกับ refundDue() > 0 ในรูปคำค้น */
+    public function scopeOwedRefund(Builder $query): Builder
+    {
+        return $query->where('status', RaceEntryStatus::Confirmed->value)
+            ->whereHas('payments', fn (Builder $p) => $p->where('status', PaymentStatus::Succeeded->value)
+                ->where('needs_review', false)
+                ->whereNull('refunded_at')
+                ->whereColumn('race_payments.amount', '>', 'race_entries.amount'));
+    }
+
     public function isOwnedBy(?User $user): bool
     {
         return $user !== null && $this->user_id === $user->id;

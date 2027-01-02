@@ -56,10 +56,10 @@ class RaceEntryResource extends Resource
         return false;
     }
 
-    /** ตัวเลขที่เมนู = รายการที่ได้รับเงินแต่ยืนยันไม่ได้ ต้องตรวจและคืนเงิน */
+    /** ตัวเลขที่เมนู = รายการที่ได้รับเงินแต่ยืนยันไม่ได้ ต้องตรวจและคืนเงิน รวมใบที่ค้างคืนส่วนต่างหลังเปลี่ยนประเภท */
     public static function getNavigationBadge(): ?string
     {
-        $count = RacePayment::where('needs_review', true)->whereNull('refunded_at')->count();
+        $count = RacePayment::where('needs_review', true)->whereNull('refunded_at')->count() + RaceEntry::owedRefund()->count();
 
         return $count > 0 ? (string) $count : null;
     }
@@ -71,7 +71,7 @@ class RaceEntryResource extends Resource
 
     public static function getNavigationBadgeTooltip(): ?string
     {
-        return 'ได้รับเงินแต่ยืนยันไม่ได้ รอตรวจและคืนเงิน';
+        return 'ได้รับเงินแต่ยืนยันไม่ได้ หรือค้างคืนส่วนต่าง';
     }
 
     public static function infolist(Schema $schema): Schema
@@ -124,7 +124,8 @@ class RaceEntryResource extends Resource
                 TextColumn::make('status')->label('สถานะ')->badge()
                     ->description(fn (RaceEntry $r) => match (true) {
                         $r->payments->contains(fn ($p) => $p->needs_review && ! $p->isRefunded()) => 'ต้องตรวจเงิน',
-                        (bool) $r->paidPayment()?->isRefunded() => 'คืนเงินแล้ว',
+                        $r->refundDue() > 0 => 'ค้างคืนส่วนต่าง ฿'.number_format($r->refundDue(), 2),
+                        (bool) $r->paidPayment()?->isRefunded() => $r->isConfirmed() && $r->paidPayment()->refunded_amount < $r->paidPayment()->amount ? 'คืนเงินบางส่วนแล้ว' : 'คืนเงินแล้ว',
                         $r->isPending() && $r->race->consentEnabled() && $r->awaitingConsent() => 'รอเซ็นแบบยินยอม',
                         default => null,
                     }),

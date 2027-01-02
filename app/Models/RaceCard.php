@@ -50,7 +50,7 @@ class RaceCard extends Model
 
     public function athlete(): BelongsTo
     {
-        return $this->belongsTo(RaceAthlete::class, 'race_athlete_id');
+        return $this->belongsTo(RaceAthlete::class, 'race_athlete_id')->withTrashed();
     }
 
     public function scopeHeld(Builder $query): Builder

@@ -11,15 +11,22 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
 /**
  * ผู้แข่งหนึ่งคนในใบสมัคร (position 1, 2 ตามลำดับที่กรอก)
  * user_id ว่าง = ยังไม่ผูกบัญชี ผู้แข่งคนนั้นยืนยันเองผ่านลิงก์ claim_token
  * ประเภทเด็ก: ผู้ปกครอง (ผู้สมัคร) ยอมรับกติกาแทน accepted_by_user_id คือผู้ปกครอง ไม่มีลิงก์ยืนยัน
+ * ถอนตัวตอนเปลี่ยนประเภท (คู่ → เดี่ยว) = soft delete: ออกจากใบและทุกรายชื่อ แต่แบบยินยอมที่เซ็นไว้ยังเปิดดูได้
  */
 class RaceAthlete extends Model
 {
+    use SoftDeletes;
+
+    /** ลำดับของคนที่ถอนตัวเริ่มที่เลขนี้ ไม่ชนลำดับ 1, 2 ของคนที่ยังแข่ง */
+    public const WITHDRAWN_POSITION = 101;
+
     protected $guarded = ['id'];
 
     protected function casts(): array

@@ -40,6 +40,7 @@ class RaceEntryInfolist
                     TextEntry::make('amount')->label('ยอด')->money('THB')
                         ->helperText(fn (RaceEntry $record) => collect([
                             $record->price_tier,
+                            $record->refundDue() > 0 ? 'ค้างคืนส่วนต่าง ฿'.number_format($record->refundDue(), 2) : null,
                             (float) $record->discount_amount > 0 ? 'ส่วนลด '.($record->coupon?->code ?? '').' ฿'.number_format((float) $record->discount_amount, 2) : null,
                         ])->filter()->implode(' · ') ?: null),
                     TextEntry::make('hold_expires_at')->label('ต้องชำระภายใน')->dateTime('d/m/Y H:i')->placeholder('—')

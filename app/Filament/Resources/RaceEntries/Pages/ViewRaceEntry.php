@@ -18,7 +18,14 @@ class ViewRaceEntry extends ViewRecord
     protected function getHeaderActions(): array
     {
         return array_map(
-            fn ($action) => $action->after(fn () => $this->record->refresh()),
+            fn ($action) => $action->after(function () use ($action) {
+                $this->record->refresh();
+
+                // ปุ่มบนหัวหน้าหายไปหลายปุ่ม โหลดหน้าใหม่ ไม่งั้นวงหมุนรอโหลดไปขึ้นผิดปุ่ม
+                if ($action->getName() === 'changeCategory') {
+                    $this->redirect(RaceEntryResource::getUrl('view', ['record' => $this->record]));
+                }
+            }),
             RaceEntryActions::all(),
         );
     }

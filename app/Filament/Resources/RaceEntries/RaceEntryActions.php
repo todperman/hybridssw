@@ -7,9 +7,11 @@ use App\Enums\RaceEntryStatus;
 use App\Exceptions\RaceException;
 use App\Models\Payment;
 use App\Models\RaceAthlete;
+use App\Models\RaceCategory;
 use App\Models\RaceConsent;
 use App\Models\RaceEntry;
 use App\Models\RacePayment;
+use App\Services\Races\RaceCategoryChangeService;
 use App\Services\Races\RaceConsentService;
 use App\Services\Races\RaceNotifier;
 use App\Services\Races\RacePaymentService;
@@ -27,7 +29,7 @@ use Illuminate\Support\HtmlString;
 
 /**
  * ปุ่มจัดการใบสมัครแข่ง ใช้ทั้งในตารางและหน้ารายละเอียด ทุกปุ่มเรียก service ตัวเดียวกับหน้าบ้าน
- * เรื่องเงิน (บันทึกรับเงิน ยกเลิก คืนเงิน) เฉพาะผู้ดูแลระบบ · เช็กอิน BIB และชื่อทีม เจ้าหน้าที่ทุกคนทำได้ (ใช้หน้างาน)
+ * เรื่องเงิน (บันทึกรับเงิน เปลี่ยนประเภท ยกเลิก คืนเงิน) เฉพาะผู้ดูแลระบบ · เช็กอิน BIB และชื่อทีม เจ้าหน้าที่ทุกคนทำได้ (ใช้หน้างาน)
  */
 class RaceEntryActions
 {
@@ -39,6 +41,7 @@ class RaceEntryActions
             static::setBib(),
             static::renameTeam(),
             static::recordPayment(),
+            static::changeCategory(),
             static::refund(),
             static::resendInvite(),
             static::paperConsent(),
@@ -146,6 +149,74 @@ class RaceEntryActions
     }
 
     /**
+     * เปลี่ยนประเภทในใบเดิม เช่น คู่ → เดี่ยว เมื่อคู่ถอนตัว พร้อมคืนส่วนต่าง ไม่ต้องยกเลิกแล้วสมัครใหม่
+     */
+    public static function changeCategory(): Action
+    {
+        $service = fn () => app(RaceCategoryChangeService::class);
+        $target = fn (RaceEntry $record, Get $get) => $service()->options($record)->firstWhere('id', (int) $get('category_id'));
+        $due = fn (RaceEntry $record, Get $get) => ($to = $target($record, $get)) ? $service()->quote($record, $to)['due'] : 0.0;
+        $baht = fn (float $v) => '฿'.number_format($v, 2);
+
+        return Action::make('changeCategory')
+            ->label('เปลี่ยนประเภท')
+            ->icon('heroicon-o-arrows-right-left')
+            ->color('gray')
+            ->visible(fn (RaceEntry $record) => static::isAdmin() && $service()->options($record)->isNotEmpty())
+            ->modalHeading('เปลี่ยนประเภทการแข่งขัน')
+            ->modalDescription(fn (RaceEntry $record) => 'ตอนนี้ '.$record->category->name.' · '.$record->athleteNames()
+                .(($p = $record->paidPayment()) ? ' · ชำระ '.$baht((float) $p->amount).' ด้วย '.$p->methodLabel() : '')
+                .($p?->isRefunded() ? ' · ใบนี้เคยคืนเงินแล้ว ระบบคืนส่วนต่างซ้ำให้ไม่ได้' : ''))
+            ->schema([
+                Radio::make('category_id')->label('เปลี่ยนเป็น')->required()->live()
+                    ->options(fn (RaceEntry $record) => $service()->options($record)->mapWithKeys(fn (RaceCategory $c) => [$c->id => $c->name]))
+                    ->descriptions(fn (RaceEntry $record) => $service()->options($record)->mapWithKeys(function (RaceCategory $c) use ($service, $record, $baht) {
+                        $q = $service()->quote($record, $c);
+
+                        return [$c->id => $service()->isFull($record, $c) ? 'เต็มแล้ว' : ($q['amount'] > 0 ? 'ค่าสมัคร '.$baht($q['amount']) : 'ไม่มีค่าสมัคร')
+                            .($q['due'] > 0 ? ' · ส่วนต่าง '.$baht($q['due']) : '')];
+                    }))
+                    ->disableOptionWhen(fn (RaceEntry $record, string $value) => ($c = $service()->options($record)->firstWhere('id', (int) $value)) && $service()->isFull($record, $c)),
+                Radio::make('keep_athlete_id')->label('ใครยังแข่ง')->required()
+                    ->helperText('อีกคนจะออกจากใบนี้และได้อีเมลแจ้ง แบบยินยอมที่เซ็นไว้ยังเก็บอยู่ในระบบ')
+                    ->options(fn (RaceEntry $record, Get $get) => ($to = $target($record, $get)) ? $service()->stayers($record, $to)
+                        ->mapWithKeys(fn (RaceAthlete $a) => [$a->id => $a->fullName().' · '.$a->genderLabel().($a->user_id !== null && $a->user_id === $record->user_id ? ' · ผู้สมัคร' : '')]) : [])
+                    ->visible(fn (RaceEntry $record, Get $get) => ($to = $target($record, $get)) && $to->team_size < $record->athletes->count()),
+                Radio::make('refund')->label(fn (RaceEntry $record, Get $get) => 'คืนส่วนต่าง '.$baht($due($record, $get)))->required()
+                    ->options(fn (RaceEntry $record) => ($service()->refundsOnline($record)
+                        ? [RaceCategoryChangeService::OMISE => 'สั่งคืนผ่าน Omise ตอนนี้'] : []) + [
+                            RaceCategoryChangeService::TRANSFERRED => 'โอนคืนให้ผู้ชำระแล้ว',
+                            RaceCategoryChangeService::LATER => 'ยังไม่ได้โอน เปลี่ยนประเภทก่อน',
+                            RaceCategoryChangeService::NONE => 'ไม่คืนส่วนต่าง',
+                        ])
+                    ->descriptions([
+                        RaceCategoryChangeService::OMISE => 'เงินเข้าบัตรหรือวอลเล็ตเดิม ยกเลิกไม่ได้',
+                        RaceCategoryChangeService::TRANSFERRED => 'บันทึกว่าโอนแล้ว และแจ้งผู้สมัครว่าเงินเข้าบัญชีแล้ว ระบบไม่ได้ส่งเงินให้',
+                        RaceCategoryChangeService::LATER => 'ใบจะขึ้น "ค้างคืนส่วนต่าง" โอนเสร็จแล้วกดปุ่ม "คืนเงิน" เพื่อบันทึก',
+                        RaceCategoryChangeService::NONE => 'ยอดของใบคงเท่าที่ชำระมา',
+                    ])
+                    ->helperText(fn (RaceEntry $record) => $service()->refundsOnline($record) ? null : 'ช่องทางที่ชำระมา Omise คืนส่วนต่างให้ไม่ได้ ต้องโอนคืนเอง')
+                    ->visible(fn (RaceEntry $record, Get $get) => $due($record, $get) > 0),
+                Textarea::make('reason')->label('เหตุผล (ผู้สมัครเห็นในอีเมล)')->required()->rows(2)->maxLength(200)->placeholder('เช่น คู่ถอนตัว'),
+            ])
+            ->modalSubmitActionLabel('เปลี่ยนประเภท')
+            ->action(function (RaceEntry $record, array $data) use ($service) {
+                static::attempt(function () use ($record, $data, $service) {
+                    $to = $service()->options($record)->firstWhere('id', (int) $data['category_id'])
+                        ?? throw new RaceException('ใบนี้เปลี่ยนเป็นประเภทที่เลือกไม่ได้แล้ว เปิดหน้านี้ใหม่แล้วลองอีกครั้ง');
+
+                    $result = $service()->change($record, $to, auth()->user(), $data['reason'],
+                        isset($data['keep_athlete_id']) ? (int) $data['keep_athlete_id'] : null, $data['refund'] ?? null);
+
+                    $result['failed'] === null
+                        ? Notification::make()->title('เปลี่ยนประเภทแล้ว')->body($result['message'])->success()->send()
+                        : Notification::make()->title('เปลี่ยนประเภทแล้ว แต่ยังคืนเงินไม่สำเร็จ')
+                            ->body($result['failed'].' ส่วนต่างยังค้างอยู่ในใบ กดปุ่ม "คืนเงิน" เพื่อลองอีกครั้ง')->warning()->persistent()->send();
+                });
+            });
+    }
+
+    /**
      * คืนเงิน: เต็มจำนวน หักค่าธรรมเนียมชำระเงินที่ Omise ไม่คืนให้ยิม หรือกำหนดยอดเอง
      * บอกทีมงานก่อนกดว่ายังทันรอบตัดยอดไหม (void แล้วค่าธรรมเนียมบัตรคืน) และเลยระยะที่ Omise คืนให้ได้หรือยัง
      */
@@ -159,9 +230,11 @@ class RaceEntryActions
             ->modalHeading('คืนเงิน')
             ->modalDescription(fn (RaceEntry $record) => ($p = static::refundable($record)) ? static::refundBriefing($p) : null)
             ->fillForm(fn (RaceEntry $record) => [
-                'mode' => 'full',
-                'manual' => ($p = static::refundable($record)) && ($f = static::refundFacts($p))['online'] && ! $f['window_open'],
-                'cancel' => $record->holdsPlace(),
+                // เปลี่ยนเป็นประเภทที่ถูกกว่าแล้วค้างส่วนต่าง: คืนเท่าส่วนต่างและใบยังแข่งอยู่
+                'mode' => $record->refundDue() > 0 ? 'difference' : 'full',
+                'manual' => ($p = static::refundable($record)) && ($f = static::refundFacts($p))['online']
+                    && (! $f['window_open'] || ($record->refundDue() > 0 && $f['partial'] === false)),
+                'cancel' => $record->holdsPlace() && $record->refundDue() <= 0,
             ])
             ->schema(function (RaceEntry $record) {
                 $payment = static::refundable($record);
@@ -170,7 +243,9 @@ class RaceEntryActions
                 $fee = $facts['fee'] ?? null;
                 $partialOk = ($facts['partial'] ?? null) !== false || ! ($facts['online'] ?? false);
 
-                $modes = ['full' => 'เต็มจำนวน ฿'.number_format($paid, 2)];
+                $due = $record->refundDue();
+                $modes = ($due > 0 ? ['difference' => 'ส่วนต่างจากการเปลี่ยนประเภท ฿'.number_format($due, 2)] : [])
+                    + ['full' => 'เต็มจำนวน ฿'.number_format($paid, 2)];
 
                 if ($fee && $fee < $paid && $partialOk) {
                     $modes['less_fee'] = 'หักค่าธรรมเนียมชำระเงิน ฿'.number_format($fee, 2).' คืน ฿'.number_format($paid - $fee, 2);
@@ -209,6 +284,7 @@ class RaceEntryActions
 
                     $paid = (float) $payment->amount;
                     $amount = match ($data['mode'] ?? 'full') {
+                        'difference' => $record->refundDue() ?: throw new RaceException('ใบนี้ไม่มีส่วนต่างค้างคืนแล้ว'),
                         'less_fee' => ($fee = static::refundFacts($payment)['fee'])
                             ? $paid - $fee
                             : throw new RaceException('ยังไม่รู้ค่าธรรมเนียมของรายการนี้ ใช้ "กำหนดยอดเอง" แทน'),

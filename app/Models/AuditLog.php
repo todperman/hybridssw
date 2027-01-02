@@ -83,6 +83,7 @@ class AuditLog extends Model
             'race_entry.payment_recorded' => 'บันทึกรับค่าสมัครแข่ง',
             'race_entry.refunded' => 'คืนค่าสมัครแข่ง',
             'race_athlete.updated' => 'แก้ข้อมูลผู้แข่ง',
+            'race_entry.category_changed' => 'เปลี่ยนประเภทการแข่งขัน',
             'race_entry.team_renamed' => 'แก้ชื่อทีม',
             'race_card.registered' => 'ลงทะเบียนการ์ดจับเวลา',
             'race_card.released' => 'คืนการ์ดจับเวลา',

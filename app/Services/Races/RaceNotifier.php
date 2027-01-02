@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\RaceNotice;
 use App\Services\Notify\Notifier;
 use App\Support\ThaiDate;
+use Illuminate\Support\Collection;
 
 /**
  * อีเมลงานแข่งทุกขั้นตอนของการสมัคร (เจ้าของงานขอ 15 ธ.ค. 2569: "ส่งให้ทุกขั้นตอน แบบมือโปร และ cc ให้ admin")
@@ -23,6 +24,7 @@ use App\Support\ThaiDate;
  *   3. ชำระแล้ว/สมัครฟรี  confirmed()  แล้วส่งลิงก์ให้ผู้แข่งที่ยังไม่ยืนยัน inviteAthlete()
  *   4. ผู้แข่งยืนยันเอง    athleteAccepted()  (ยืนยันข้อมูล ยอมรับกติกา และเซ็นแบบยินยอม)
  *   5. เปลี่ยนชื่อผู้แข่ง   nameChanged()
+ *   6. เปลี่ยนประเภท      categoryChanged()  รวมเรื่องคืนส่วนต่างในฉบับเดียว และแจ้งคนที่ถอนตัว
  *   และ หมดเวลาชำระ ยกเลิก คืนเงิน ชำระแล้วแต่ยืนยันไม่ได้
  *
  * ทุกเหตุการณ์มีสำเนาเข้ากล่องผู้ดูแลหนึ่งฉบับ (ตั้งอีเมลที่หลังบ้าน → อีเมลแจ้งเตือน) ลิงก์ในสำเนาชี้ไปหน้าใบสมัครในหลังบ้าน
@@ -400,16 +402,74 @@ class RaceNotifier
         $this->notifier->deliver($notice, $this->accountsOf($entry), context: ['race_entry' => $entry->reference]);
     }
 
+    /**
+     * ทีมงานเปลี่ยนประเภทในใบเดิม: ผู้สมัครและคนที่ยังแข่งได้ใบใหม่ในฉบับเดียว พร้อมเรื่องส่วนต่าง
+     * คนที่ถอนตัวได้อีเมลแยกว่าไม่ได้อยู่ในรายชื่อแล้ว (ถ้าเป็นผู้สมัครเองได้ฉบับแรกอยู่แล้ว)
+     *
+     * @param  Collection<int, RaceAthlete>  $gone
+     * @param  float  $refunded  ส่วนต่างที่คืนไปพร้อมกันครั้งนี้
+     */
+    public function categoryChanged(RaceEntry $entry, string $from, Collection $gone, string $reason, float $refunded = 0): void
+    {
+        $entry = $this->load($entry);
+        $race = $entry->race;
+        $payment = $entry->paidPayment();
+        $due = $entry->refundDue();
+        $how = $this->refundChannel($payment);
+        $names = $gone->map(fn (RaceAthlete $a) => $a->fullName())->implode(', ');
+        $context = ['race_entry' => $entry->reference];
+
+        $notice = $this->base($entry, 'เปลี่ยนประเภทเป็น '.$entry->category->name.' แล้ว',
+            'ใบสมัคร '.$entry->reference.' เปลี่ยนจาก '.$from.' เป็น '.$entry->category->name.' แล้ว ผู้แข่งคือ '.$entry->athleteNames()
+            .' ใช้เลขที่ใบสมัครและ E-ticket เดิมได้'
+            .($refunded > 0 ? ' และคืนส่วนต่าง ฿'.number_format($refunded, 2).' '.$how.'แล้ว' : ''))
+            ->action('ดูใบสมัคร')
+            ->details($this->summary($entry) + array_filter(['ถอนตัว' => $names, 'เหตุผล' => $reason])
+                + ($refunded > 0 ? $this->differenceLines($entry, $payment, $refunded, $how) : []))
+            ->next([
+                $due > 0 ? 'ทีมงานจะคืนส่วนต่าง ฿'.number_format($due, 2).' ให้ผู้ชำระ แล้วส่งอีเมลแจ้งอีกครั้ง' : null,
+                $refunded > 0 ? $this->refundTiming($payment) : null,
+                $race->startWindow($entry->category) ? 'ช่วงปล่อยตัวเปลี่ยนตามประเภทใหม่ '.$race->scheduleNote() : null,
+                'ถ้าข้อมูลไม่ถูกต้อง ติดต่อทีมงานทันที',
+            ]);
+
+        $this->notifier->deliver($notice, $this->accountsOf($entry), context: $context);
+
+        foreach ($gone as $athlete) {
+            if ($athlete->user_id !== null && $athlete->user_id === $entry->user_id) {
+                continue;
+            }
+
+            $notice = (new RaceNotice(
+                'คุณไม่ได้อยู่ในรายชื่อผู้แข่งแล้ว',
+                'ทีมงานเปลี่ยนใบสมัคร '.$entry->reference.' ของ '.$race->title().' จาก '.$from.' เป็น '.$entry->category->name
+                    .' ตามที่แจ้งว่าคุณถอนตัว E-ticket เดิมของคุณใช้ไม่ได้ ถ้าไม่ได้ตั้งใจถอนตัว ติดต่อทีมงานทันที',
+                $race->url(),
+                $entry->reference,
+            ))->greet($athlete->first_name)->kicker($race->title())->action('ไปที่หน้างานแข่ง');
+
+            if ($athlete->user) {
+                $this->notifier->deliver($notice, [$athlete->user], copyAdmin: false, context: $context);
+            } elseif (filled($athlete->email)) {
+                $this->notifier->mailTo($notice, $athlete->email, $athlete->fullName(), copyAdmin: false, context: $context);
+            }
+        }
+    }
+
     /** คืนเงินโดยใบสมัครยังอยู่ (เช่น ชำระซ้ำ) หรือใบที่หมดเวลาไปแล้ว */
     public function refunded(RaceEntry $entry, float $amount, string $reason, ?RacePayment $payment = null): void
     {
         $entry = $this->load($entry);
         $how = $this->refundChannel($payment);
+        // คืนส่วนต่างหลังเปลี่ยนประเภท: ส่วนที่เหลือคือค่าสมัครประเภทใหม่ ไม่ใช่ยอดที่หักไว้
+        $difference = $payment && $entry->isConfirmed() && bccomp((string) round((float) $payment->amount - $amount, 2), (string) $entry->amount, 2) === 0;
 
         $notice = $this->base($entry, 'คืนเงินค่าสมัคร',
             'คืนเงิน ฿'.number_format($amount, 2).' ของใบสมัคร '.$entry->reference.' '.$how.'แล้ว')
             ->action('ดูใบสมัคร')
-            ->details($this->summary($entry, statuses: false) + $this->refundLines($amount, $payment, $how) + ['เหตุผล' => $reason])
+            ->details($this->summary($entry, statuses: false)
+                + ($difference ? $this->differenceLines($entry, $payment, $amount, $how) : $this->refundLines($amount, $payment, $how))
+                + ['เหตุผล' => $reason])
             ->next([$this->refundTiming($payment)]);
 
         $this->notifier->deliver($notice, [$entry->user], context: ['race_entry' => $entry->reference]);
@@ -449,6 +509,15 @@ class RaceNotifier
             'ยอดที่ชำระ' => '฿'.number_format($paid, 2),
             'หัก' => '฿'.number_format($paid - $amount, 2),
             'ยอดคืน' => '฿'.number_format($amount, 2).' '.$how,
+        ];
+    }
+
+    protected function differenceLines(RaceEntry $entry, RacePayment $payment, float $amount, string $how): array
+    {
+        return [
+            'ยอดที่ชำระ' => '฿'.number_format((float) $payment->amount, 2),
+            'ค่าสมัคร '.$entry->category->name => '฿'.number_format((float) $entry->amount, 2),
+            'คืนส่วนต่าง' => '฿'.number_format($amount, 2).' '.$how,
         ];
     }
 

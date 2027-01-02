@@ -27,7 +27,9 @@ class ListRaceEntries extends ListRecords
             'confirmed' => Tab::make('ยืนยันแล้ว')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', RaceEntryStatus::Confirmed->value)),
             'review' => Tab::make('ต้องตรวจเงิน')
-                ->modifyQueryUsing(fn (Builder $query) => $query->whereHas('payments', fn ($p) => $p->where('needs_review', true)->whereNull('refunded_at'))),
+                ->modifyQueryUsing(fn (Builder $query) => $query->where(fn (Builder $q) => $q
+                    ->whereHas('payments', fn ($p) => $p->where('needs_review', true)->whereNull('refunded_at'))
+                    ->orWhere(fn (Builder $o) => $o->owedRefund()))),
             'all' => Tab::make('ทั้งหมด'),
         ];
     }
